@@ -3,7 +3,8 @@ import { SceneSchema, currentLayoutOf, type Scene } from '@/domain/scene'
 import { roomSize } from '@/domain/room'
 import { formatMessage } from '@/lib/units'
 import { HISTORY_LIMIT } from './history'
-import { DUPLICATE_OFFSET, SCENE_STORAGE_KEY, useLayoutStore } from './layout-store'
+import { DUPLICATE_OFFSET, SCENE_STORAGE_KEY, SINGLE_SCENE_STORAGE_KEY, useLayoutStore } from './layout-store'
+import { selectRoomList } from './selectors'
 
 const initial = useLayoutStore.getState()
 const store = () => useLayoutStore.getState()
@@ -290,19 +291,21 @@ describe('the catalog', () => {
 describe('the room', () => {
   const room = { name: 'Bedroom', length: 300, width: 280, height: 240 }
 
-  it('creates an empty room and keeps the furniture', () => {
-    const count = instances().length
+  it('adds an empty room with an empty catalog and shows it, without an undo step', () => {
+    const before = scene()
     expect(store().createRoom(room)).toBeUndefined()
     expect(scene().room).toMatchObject({ name: 'Bedroom', height: 240, walls: [], openings: [] })
     expect(roomSize(scene().room)).toEqual({ length: 300, width: 280 })
-    expect(instances()).toHaveLength(count)
+    expect(instances()).toEqual([])
+    expect(scene().models).toEqual([])
+    expect(SceneSchema.safeParse(scene()).success).toBe(true)
+    expect(store().history.past).toHaveLength(0)
+    expect(store().otherRooms.map((r) => r.scene)).toEqual([before])
   })
 
-  it('creates a room without furniture on request, and names it "My room" by default', () => {
-    store().createRoom({ ...room, name: '  ' }, { clearFurniture: true })
+  it('names a new room "My room" by default', () => {
+    store().createRoom({ ...room, name: '  ' })
     expect(scene().room.name).toBe('My room')
-    expect(instances()).toEqual([])
-    expect(scene().models.length).toBeGreaterThan(0)
   })
 
   it.each([
@@ -336,24 +339,118 @@ describe('the room', () => {
   })
 })
 
-describe('importing a scene', () => {
-  it('replaces the scene with valid JSON, as one undo step', () => {
-    const before = scene()
-    expect(store().importScene(JSON.stringify(emptyScene()))).toBeUndefined()
-    expect(scene()).toEqual(emptyScene())
+describe('several rooms', () => {
+  const add = (name: string) => {
+    store().createRoom({ name, length: 300, width: 280, height: 240 })
+    return scene().room.id
+  }
+  const names = () => selectRoomList(store()).map((r) => r.name)
+
+  it('lists the room shown first, then the others, the last one shown first', () => {
+    const kitchen = add('Kitchen')
+    add('Bedroom')
+    expect(names()).toEqual(['Bedroom', 'Kitchen', 'Living room'])
+    store().openRoom(kitchen)
+    expect(names()).toEqual(['Kitchen', 'Bedroom', 'Living room'])
+    expect(selectRoomList(store())[0]).toEqual({ id: kitchen, name: 'Kitchen', length: 300, width: 280, pieces: 0, current: true })
+    expect(selectRoomList(store())[2]).toMatchObject({ pieces: 5, current: false })
+  })
+
+  it('keeps the undo steps of each room', () => {
+    const { id, rotation } = firstInstance()
+    const living = scene().room.id
+    store().rotateInstance(id, 15)
+    const kitchen = add('Kitchen')
     store().undo()
-    expect(scene()).toBe(before)
+    expect(scene().room.id).toBe(kitchen)
+    store().openRoom(living)
+    store().undo()
+    expect(scene().room.id).toBe(living)
+    expect(instance(id)?.rotation).toBe(rotation)
+  })
+
+  it('ends a gesture before it shows another room', () => {
+    const { id } = firstInstance()
+    const living = scene().room.id
+    store().beginGesture()
+    store().rotateInstance(id, 15)
+    add('Kitchen')
+    expect(store().gestureStart).toBeNull()
+    store().openRoom(living)
+    expect(store().history.past).toHaveLength(1)
+  })
+
+  it('ignores an unknown room, and the one already shown', () => {
+    add('Kitchen')
+    const before = store()
+    before.openRoom('missing')
+    before.openRoom(scene().room.id)
+    before.deleteRoom('missing')
+    expect(store()).toBe(before)
+  })
+
+  it('renames any room, in one undo step of that room', () => {
+    const living = scene().room.id
+    const kitchen = add('Kitchen')
+    expect(store().renameRoom(living, ' Lounge ')).toBeUndefined()
+    expect(store().renameRoom(living, 'Lounge')).toBeUndefined()
+    expect(store().renameRoom(kitchen, 'Kitchenette')).toBeUndefined()
+    expect(names()).toEqual(['Kitchenette', 'Lounge'])
+    expect(store().history.past).toHaveLength(1)
+    store().openRoom(living)
+    expect(store().history.past).toHaveLength(1)
+    store().undo()
+    expect(scene().room.name).toBe('Living room')
+  })
+
+  it('refuses a name that is too long, and a missing room', () => {
+    const living = scene().room.id
+    add('Kitchen')
+    for (const id of [living, scene().room.id]) expect(store().renameRoom(id, 'x'.repeat(61))).toBe('The name is limited to 60 characters.')
+    expect(store().renameRoom('missing', 'Lounge')).toBe('This room no longer exists.')
+    expect(names()).toEqual(['Kitchen', 'Living room'])
+  })
+
+  it('deletes a room, shows the last one opened when it was the one shown, and keeps the only room', () => {
+    const living = scene().room.id
+    const kitchen = add('Kitchen')
+    const bedroom = add('Bedroom')
+    store().deleteRoom(bedroom)
+    expect(names()).toEqual(['Kitchen', 'Living room'])
+    store().deleteRoom(living)
+    expect(names()).toEqual(['Kitchen'])
+    store().deleteRoom(kitchen)
+    expect(names()).toEqual(['Kitchen'])
+  })
+})
+
+describe('importing rooms', () => {
+  it('adds the scene of a valid JSON and shows it, without an undo step', () => {
+    const before = scene()
+    expect(store().importRooms(JSON.stringify(emptyScene()))).toBeUndefined()
+    expect(scene()).toEqual(emptyScene())
+    expect(store().history.past).toHaveLength(0)
+    expect(store().otherRooms.map((r) => r.scene)).toEqual([before])
+  })
+
+  it('adds every room of a file, with a fresh id for those already there', () => {
+    const before = scene()
+    expect(store().importRooms({ version: 2, rooms: [emptyScene(), before] })).toBeUndefined()
+    const rooms = selectRoomList(store())
+    expect(rooms.map((r) => r.name)).toEqual(['Room', 'Living room', 'Living room'])
+    expect(new Set(rooms.map((r) => r.id)).size).toBe(3)
+    expect(store().otherRooms[0].scene).toBe(before)
   })
 
   it('accepts parsed data as well as JSON text', () => {
-    expect(store().importScene(emptyScene())).toBeUndefined()
+    expect(store().importRooms(emptyScene())).toBeUndefined()
     expect(scene().room.id).toBe('r')
   })
 
   it('returns the error and keeps the scene when the import is invalid', () => {
     const before = scene()
-    expect(store().importScene('{not json')).toMatch(/^Invalid JSON/)
-    expect(store().importScene({ room: {} })).toBe('room.outline, models or layouts is missing.')
+    expect(store().importRooms('{not json')).toMatch(/^Invalid JSON/)
+    expect(store().importRooms({ room: {} })).toBe('room.outline, models or layouts is missing.')
     expect(scene()).toBe(before)
     expect(store().history.past).toHaveLength(0)
   })
@@ -471,13 +568,57 @@ describe('persistence', () => {
 
   it('saves the scene, without the history, after each action', () => {
     store().rotateInstance(firstInstance().id, 15)
-    expect(saved()).toEqual({ state: { scene: scene() }, version: 1 })
+    expect(saved()).toEqual({ state: { scene: scene(), otherScenes: [] }, version: 1 })
   })
 
   it('reloads a saved scene', async () => {
     localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state: { scene: emptyScene() }, version: 1 }))
     await useLayoutStore.persist.rehydrate()
     expect(scene()).toEqual(emptyScene())
+  })
+
+  it('reloads every room, without the ones it cannot read', async () => {
+    const kitchen = { ...emptyScene(), room: { ...emptyScene().room, id: 'k', name: 'Kitchen' } }
+    const save = (state: unknown) => localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state, version: 1 }))
+    save({ scene: emptyScene(), otherScenes: [{ room: 1 }, kitchen] })
+    await useLayoutStore.persist.rehydrate()
+    expect(scene()).toEqual(emptyScene())
+    expect(store().otherRooms).toEqual([{ scene: kitchen, history: { past: [], future: [] } }])
+    save({ scene: { room: 1 }, otherScenes: [kitchen] })
+    await useLayoutStore.persist.rehydrate()
+    expect(scene()).toEqual(kitchen)
+    expect(store().otherRooms).toEqual([])
+  })
+
+  it('reads the scene saved before there were several rooms, and leaves it there', async () => {
+    const value = JSON.stringify({ state: { scene: emptyScene() }, version: 1 })
+    localStorage.removeItem(SCENE_STORAGE_KEY)
+    localStorage.setItem(SINGLE_SCENE_STORAGE_KEY, value)
+    await useLayoutStore.persist.rehydrate()
+    expect(scene()).toEqual(emptyScene())
+    store().createRoom({ name: 'Kitchen', length: 300, width: 200, height: 250 })
+    expect(saved().state.otherScenes).toEqual([emptyScene()])
+    expect(localStorage.getItem(SINGLE_SCENE_STORAGE_KEY)).toBe(value)
+  })
+
+  it('takes the rooms saved by another tab, keeps its own on screen and writes nothing back', () => {
+    const living = scene()
+    store().rotateInstance(firstInstance().id, 15)
+    const value = JSON.stringify({ state: { scene: emptyScene(), otherScenes: [living] }, version: 1 })
+    localStorage.setItem(SCENE_STORAGE_KEY, value)
+    window.dispatchEvent(new StorageEvent('storage', { key: SCENE_STORAGE_KEY, newValue: value }))
+    expect(scene()).toEqual(living)
+    expect(store().otherRooms.map((r) => r.scene)).toEqual([emptyScene()])
+    expect(store().history.past).toHaveLength(0)
+    expect(localStorage.getItem(SCENE_STORAGE_KEY)).toBe(value)
+  })
+
+  it('shows the first room when another tab deleted the one on screen', () => {
+    const value = JSON.stringify({ state: { scene: emptyScene(), otherScenes: [] }, version: 1 })
+    localStorage.setItem(SCENE_STORAGE_KEY, value)
+    window.dispatchEvent(new StorageEvent('storage', { key: SCENE_STORAGE_KEY, newValue: value }))
+    expect(scene()).toEqual(emptyScene())
+    expect(store().otherRooms).toEqual([])
   })
 
   it('repairs a saved scene through the tolerant parser', async () => {

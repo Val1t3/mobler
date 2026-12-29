@@ -1,6 +1,6 @@
 import artifactExport from './__fixtures__/artifact-export.json'
-import { CATEGORIES, demoScene } from './catalog'
-import { parseScene, parseSceneJson, serializeScene } from './import'
+import { CATEGORIES, demoScene, emptyScene } from './catalog'
+import { parseRooms, parseRoomsJson, parseScene, readableRooms, serializeRooms } from './import'
 import { ROOM_LIMITS, rectangleOutline } from './room'
 
 describe('parseScene with a file exported by the prototype', () => {
@@ -235,14 +235,46 @@ describe('parseScene repairs the room outline and the windows', () => {
   })
 })
 
-describe('parseSceneJson and serializeScene', () => {
-  it('round-trips a scene', () => {
+describe('files with several rooms', () => {
+  const kitchen = () => emptyScene({ name: 'Kitchen', length: 300, width: 200, height: 250 })
+  const ids = (scenes: { room: { id: string } }[]) => scenes.map((s) => s.room.id)
+
+  it('round-trips the rooms, in order', () => {
+    const scenes = [demoScene(), kitchen()]
+    expect(parseRoomsJson(serializeRooms(scenes))).toEqual({ ok: true, scenes })
+  })
+
+  it('reads a file that holds a single scene, as exported before', () => {
     const scene = demoScene()
-    expect(parseSceneJson(serializeScene(scene))).toEqual({ ok: true, scene })
+    expect(parseRoomsJson(JSON.stringify(scene))).toEqual({ ok: true, scenes: [scene] })
+  })
+
+  it('gives a fresh id to a repeated room', () => {
+    const scene = demoScene()
+    const result = parseRooms({ version: 2, rooms: [scene, scene] })
+    if (!result.ok) throw new Error(result.error)
+    expect(result.scenes[0]).toEqual(scene)
+    expect(new Set(ids(result.scenes)).size).toBe(2)
+  })
+
+  it.each([
+    [{ version: 2, rooms: [] }, 'The file holds no room.'],
+    [{ version: 2, rooms: 'none' }, 'The file holds no room.'],
+    [{ version: 2, rooms: [{}] }, 'room.outline, models or layouts is missing.'],
+    [{ version: 2, rooms: [demoScene(), { room: 1 }] }, 'Room 2: room.outline, models or layouts is missing.'],
+    [null, 'room.outline, models or layouts is missing.'],
+  ])('refuses the whole file when a room cannot be read (%#)', (input, error) => {
+    expect(parseRooms(input)).toEqual({ ok: false, error })
+  })
+
+  it('keeps the readable rooms of a damaged saved list', () => {
+    const room = kitchen()
+    expect(readableRooms([{ room: 1 }, room, null])).toEqual([room])
+    expect(readableRooms([undefined])).toEqual([])
   })
 
   it('reports invalid JSON', () => {
-    const result = parseSceneJson('{ nope')
+    const result = parseRoomsJson('{ nope')
     expect(result.ok).toBe(false)
     expect(!result.ok && result.error).toMatch(/^Invalid JSON: /)
   })

@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 
-interface ReturnFocusHandlers {
+export interface ReturnFocusHandlers {
   onOpenAutoFocus: () => void
   onCloseAutoFocus: (e: Event) => void
 }

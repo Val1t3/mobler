@@ -1,4 +1,4 @@
-import { ArrowDownUp, Redo2, Sofa, Undo2 } from 'lucide-react'
+import { ArrowDownUp, ChevronDown, Redo2, Sofa, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { WithTooltip } from '@/components/WithTooltip'
 import { useLayoutStore } from '@/store/layout-store'
@@ -6,7 +6,7 @@ import { selectCanRedo, selectCanUndo, selectRoom } from '@/store/selectors'
 import { useUiStore } from '@/store/ui-store'
 import { UnitsSwitch } from './UnitsSwitch'
 
-/** The top of the page: app and room name, "New room", units, undo / redo and export / import. */
+/** The top of the page: app name, room name (opens "My rooms"), "New room", units, undo / redo and export / import. */
 export function AppHeader() {
   const roomName = useLayoutStore((s) => selectRoom(s).name)
   const canUndo = useLayoutStore(selectCanUndo)
@@ -21,8 +21,19 @@ export function AppHeader() {
         <span className="grid size-[38px] flex-none place-items-center rounded-full bg-warm text-white">
           <Sofa className="size-5" aria-hidden="true" />
         </span>
-        <h1 className="mr-2 ml-1 truncate text-[21px] leading-tight whitespace-nowrap">
-          mobler<span className="font-medium text-muted-foreground">{` · ${roomName}`}</span>
+        <h1 className="mr-1 ml-1 flex min-w-0 items-center text-[21px] leading-tight whitespace-nowrap">
+          mobler<span className="font-medium whitespace-pre text-muted-foreground">{' · '}</span>
+          <WithTooltip tooltip="Show my rooms">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              className="-ml-1 flex min-w-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+              onClick={() => openDialog({ type: 'rooms' })}
+            >
+              <span className="truncate">{roomName}</span>
+              <ChevronDown className="size-4 flex-none" aria-hidden="true" />
+            </button>
+          </WithTooltip>
         </h1>
         <Button className="rounded-full" onClick={() => openDialog({ type: 'room' })}>
           New room
@@ -41,7 +52,7 @@ export function AppHeader() {
             <Redo2 aria-hidden="true" />
           </Button>
         </WithTooltip>
-        <WithTooltip tooltip="Export or import the scene as JSON">
+        <WithTooltip tooltip="Export or import your rooms as JSON">
           <Button variant="ghost" className="rounded-full" onClick={() => openDialog({ type: 'export' })}>
             <ArrowDownUp aria-hidden="true" />
             Export / import

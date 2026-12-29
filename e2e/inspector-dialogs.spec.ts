@@ -46,6 +46,7 @@ test.beforeEach(async ({ page }) => {
 test('creates a new empty room from the header', async ({ page }) => {
   await page.getByRole('button', { name: 'New room' }).click()
   const dialog = page.getByRole('dialog', { name: 'New room' })
+  await dialog.getByRole('button', { name: 'Start from scratch' }).click()
   await dialog.getByLabel('Name').fill('Bedroom')
   await dialog.getByLabel('Length (cm)').fill('300')
   await dialog.getByRole('button', { name: 'Create the room' }).click()
@@ -56,8 +57,7 @@ test('creates a new empty room from the header', async ({ page }) => {
   await expect(page.getByRole('contentinfo', { name: 'Status' })).toContainText('0 pieces placed')
   await expect(properties(page).getByLabel('Length', { exact: true })).toHaveValue('300')
 
-  await page.getByRole('button', { name: 'Undo' }).click()
-  expect(await roomName(page)).toBe('Living room')
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
 })
 
 test('creates a piece of furniture and places it in the middle of the room', async ({ page }) => {
@@ -125,12 +125,12 @@ test('deletes a model from the catalog after confirmation', async ({ page }) => 
   expect(await instances(page)).toHaveLength(4)
 })
 
-test('exports the scene and imports it back, then keeps it after a reload', async ({ page }) => {
+test('exports the rooms and imports them back, then keeps it after a reload', async ({ page }) => {
   await page.getByRole('button', { name: 'Export / import' }).click()
   const dialog = page.getByRole('dialog', { name: 'Export / import JSON' })
-  const json = dialog.getByRole('textbox', { name: 'Scene JSON' })
+  const json = dialog.getByRole('textbox', { name: 'Rooms JSON' })
   const exported = JSON.parse(await json.inputValue())
-  exported.room.name = 'Round trip'
+  exported.rooms[0].room.name = 'Round trip'
   await json.fill(JSON.stringify(exported))
   await dialog.getByRole('button', { name: 'Import this JSON' }).click()
   await expect(dialog).toBeHidden()

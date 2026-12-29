@@ -77,7 +77,10 @@ export interface CatalogDrag {
  * request lives here and the dialogs feature renders it.
  */
 export type DialogRequest =
+  /** "New room". */
   | { type: 'room' }
+  /** "My rooms": open, rename or delete one. */
+  | { type: 'rooms' }
   | { type: 'export' }
   /** A new piece of furniture, blank or prefilled from TEMPLATES[template]. */
   | { type: 'new-furniture'; template?: number }
@@ -118,7 +121,7 @@ interface UiState {
   collapsedPanels: Readonly<Record<Panel, boolean>>
   /** The catalog drag in progress, if any. */
   catalogDrag: CatalogDrag | null
-  /** Bumped by "Recenter": the plan and the 3D view fit the room again when it changes. */
+  /** Bumped by "Recenter", and when another room is shown: the plan and the 3D view fit the room again when it changes. */
   fitRequest: number
   dialog: DialogRequest | null
   flash: Flash | null
@@ -214,7 +217,10 @@ export const useUiStore = create<UiState>()(
 
 // An undo, a removal or an import can delete the selected item, or the model being edited:
 // drop the selection, or close the dialog, then.
-useLayoutStore.subscribe(({ scene }) => {
+useLayoutStore.subscribe(({ scene }, previous) => {
+  // Another room is shown: fit the views to it. Two copies of a room hold the same ids, so the
+  // selection is dropped even if its item seems to exist.
+  if (scene.room.id !== previous.scene.room.id) useUiStore.setState((s) => ({ selection: null, fitRequest: s.fitRequest + 1 }))
   const { selection, dialog } = useUiStore.getState()
   if (selection && !selectionExists(scene, selection)) useUiStore.setState({ selection: null })
   if (dialog?.type === 'edit-furniture' && !scene.models.some((m) => m.id === dialog.modelId)) useUiStore.setState({ dialog: null })
