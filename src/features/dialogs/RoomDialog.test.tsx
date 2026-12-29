@@ -73,7 +73,7 @@ async function openPhotos() {
 }
 
 describe('a room from photos', () => {
-  it('asks for the measurements, then opens the generated room in one undo step', async () => {
+  it('asks for the measurements, then adds the generated room and shows it', async () => {
     const before = layout().scene
     fetchMock.mockResolvedValueOnce(json(analysis)).mockResolvedValueOnce(json(generated))
     await openPhotos()
@@ -94,9 +94,8 @@ describe('a room from photos', () => {
     expect(currentLayoutOf(scene).instances).toMatchObject([{ x: 200, y: 30 }])
     expect(ui()).toMatchObject({ selection: null, fitRequest: 1 })
     expect(ui().flash?.message).toBe('1 piece placed from your photos: check the positions and the sizes.')
-    expect(history.past).toHaveLength(1)
-    layout().undo()
-    expect(layout().scene).toBe(before)
+    expect(history.past).toHaveLength(0)
+    expect(layout().otherRooms.map((r) => r.scene)).toEqual([before])
   })
 
   it('reads the measurements in feet and inches, and refuses a text that is not a length', async () => {

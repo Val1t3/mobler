@@ -33,6 +33,30 @@ function memoizeLast<A extends readonly unknown[], R>(compute: (...args: A) => R
 }
 
 export const selectRoom = (s: SceneState): Room => s.scene.room
+/** A line of the list of rooms; `length` and `width` in cm, `pieces` placed in its current layout. */
+export interface RoomSummary {
+  id: string
+  name: string
+  length: number
+  width: number
+  pieces: number
+  /** True for the room shown. */
+  current: boolean
+}
+
+const roomListOf = memoizeLast((shown: Scene, others: LayoutState['otherRooms']): readonly RoomSummary[] =>
+  [shown, ...others.map((r) => r.scene)].map((scene) => ({
+    id: scene.room.id,
+    name: scene.room.name,
+    ...roomSize(scene.room),
+    pieces: currentLayoutOf(scene).instances.length,
+    current: scene === shown,
+  })),
+)
+
+/** Every room: the one shown, then the others, the last one shown first. */
+export const selectRoomList = (s: Pick<LayoutState, 'scene' | 'otherRooms'>): readonly RoomSummary[] => roomListOf(s.scene, s.otherRooms)
+
 export const selectModels = (s: SceneState): readonly FurnitureModel[] => s.scene.models
 export const selectCurrentLayout = (s: SceneState): Layout => currentLayoutOf(s.scene)
 export const selectInstances = (s: SceneState): readonly Instance[] => currentLayoutOf(s.scene).instances

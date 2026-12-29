@@ -227,7 +227,7 @@ describe('staying in the room', () => {
   it('brings the walls of an imported scene back', () => {
     const scene = walledScene()
     scene.room.walls[0] = { ...scene.room.walls[0], a: [300, 500], b: [500, 500] }
-    expect(store().importScene(scene)).toBeUndefined()
+    expect(store().importRooms(scene)).toBeUndefined()
     expect(walls()[0]).toMatchObject({ a: [200, 300], b: [400, 300] })
   })
 

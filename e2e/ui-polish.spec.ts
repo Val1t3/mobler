@@ -104,6 +104,8 @@ test('plays no transition or animation when the system asks for reduced motion',
 test('outlines the focused control and explains it to keyboard users', async ({ page }) => {
   await open(page, 1150, 800)
   await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Living room', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'New room' })).toBeFocused()
   // Undo and redo are disabled: the export button comes right after the two units.
   await page.keyboard.press('Tab')
@@ -115,7 +117,7 @@ test('outlines the focused control and explains it to keyboard users', async ({ 
   await expect(button).toHaveCSS('outline-style', 'solid')
   await expect(button).toHaveCSS('outline-width', '3px')
   // By name: the tooltips of the controls before it may still be fading out.
-  await expect(page.getByRole('tooltip', { name: 'Export or import the scene as JSON' })).toBeVisible()
+  await expect(page.getByRole('tooltip', { name: 'Export or import your rooms as JSON' })).toBeVisible()
 
   // Closed with the mouse, the dialog gives the focus back without reopening the tooltip.
   await button.click()

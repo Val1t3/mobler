@@ -8,8 +8,11 @@ import { fitOpening, hostLength } from './geometry/openings'
 import { fitWallInRoom } from './geometry/walls'
 import { HingeSchema, MIN_OPENING_WIDTH, OPENING_DEFAULTS, OPENING_LIMITS, ROOM_SIDES, SwingSchema } from './opening'
 import { ROOM_LIMITS, rectangleOutline, roomSize } from './room'
+import { RoomsFileSchema, type RoomsFile } from './rooms-file'
 import { HALF_WALL_HEIGHT, WALL_LIMITS, WallTypeSchema, type WallType } from './wall'
 import { SceneSchema, type Scene } from './scene'
+
+export type RoomsImportResult = { ok: true; scenes: [Scene, ...Scene[]] } | { ok: false; error: string }
 
 export type ImportResult = { ok: true; scene: Scene } | { ok: false; error: string }
 
@@ -215,20 +218,54 @@ export function parseScene(input: unknown): ImportResult {
   return { ok: true, scene: result.data }
 }
 
-/** Parses the text of a JSON file, then the scene it describes. */
-export function parseSceneJson(text: string): ImportResult {
+/** The scenes with a fresh id for every room whose id is already taken, by a scene before it or in `reserved`. */
+export function withUniqueRoomIds(scenes: readonly Scene[], reserved: readonly string[] = []): Scene[] {
+  const rooms = dedupeIds(
+    scenes.map((s) => s.room),
+    'r',
+    reserved,
+  )
+  return scenes.map((scene, k) => (rooms[k] === scene.room ? scene : { ...scene, room: rooms[k] }))
+}
+
+/**
+ * Parses an exported file (see RoomsFileSchema), or a single scene as exported before the app
+ * held several rooms. One room that cannot be repaired refuses the whole file, with its rank.
+ */
+export function parseRooms(input: unknown): RoomsImportResult {
+  const inputs = isObject(input) && 'rooms' in input ? list(input.rooms) : [input]
+  const scenes: Scene[] = []
+  for (const [k, room] of inputs.entries()) {
+    const result = parseScene(room)
+    if (!result.ok) return inputs.length === 1 ? result : { ok: false, error: `Room ${k + 1}: ${result.error}` }
+    scenes.push(result.scene)
+  }
+  const file = RoomsFileSchema.safeParse({ version: 2, rooms: withUniqueRoomIds(scenes) })
+  if (!file.success) return { ok: false, error: file.error.issues[0].message }
+  const [first, ...others] = file.data.rooms
+  return { ok: true, scenes: [first, ...others] }
+}
+
+/** The rooms of a saved list that can be read; the others are left out, so that one damaged room does not lose them all. */
+export function readableRooms(inputs: readonly unknown[]): Scene[] {
+  return withUniqueRoomIds(inputs.map(parseScene).flatMap((result) => (result.ok ? [result.scene] : [])))
+}
+
+/** Parses the text of a JSON file, then the rooms it describes. */
+export function parseRoomsJson(text: string): RoomsImportResult {
   let data: unknown
   try {
     data = JSON.parse(text)
   } catch (e) {
     return { ok: false, error: `Invalid JSON: ${e instanceof Error ? e.message : String(e)}` }
   }
-  return parseScene(data)
+  return parseRooms(data)
 }
 
-/** The scene as indented JSON, ready to copy or save to a file. */
-export function serializeScene(scene: Scene): string {
-  return JSON.stringify(scene, null, 2)
+/** The rooms, the one shown first, as indented JSON, ready to copy or save to a file. */
+export function serializeRooms(scenes: Scene[]): string {
+  const file: RoomsFile = { version: 2, rooms: scenes }
+  return JSON.stringify(file, null, 2)
 }
 
 function describeError(error: z.ZodError): string {

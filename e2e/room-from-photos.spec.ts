@@ -64,7 +64,7 @@ async function openWithPhoto(page: Page) {
   return dialog
 }
 
-test('builds a room from photos and measurements, in one undo step', async ({ page }) => {
+test('builds a room from photos and measurements, next to the existing one', async ({ page }) => {
   const bodies: { photos: { mediaType: string; data: string }[]; measurements?: unknown }[] = []
   await page.route('**/api/room-from-photos/*', (route) => {
     bodies.push(route.request().postDataJSON())
@@ -92,7 +92,8 @@ test('builds a room from photos and measurements, in one undo step', async ({ pa
   await expect.poll(() => konvaCount(page, '.furniture')).toBe(3)
   await expect(page.getByRole('contentinfo', { name: 'Status' })).toContainText('3 pieces placed from your photos')
 
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Office', exact: true }).click()
+  await page.getByRole('dialog', { name: 'My rooms' }).getByRole('button', { name: /^Living room/ }).click()
   expect((await scene(page)).room.name).toBe('Living room')
 })
 

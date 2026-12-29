@@ -1,7 +1,7 @@
 import { useUiStore } from '@/store/ui-store'
 import { ExportImportDialog } from './ExportImportDialog'
 import { FurnitureDialog } from './FurnitureDialog'
-import { RoomDialog } from './RoomDialog'
+import { RoomDialogs } from './RoomDialogs'
 
 /** Renders the dialog requested in ui-store, if any: each one opens with a fresh form. */
 export function AppDialogs() {
@@ -10,7 +10,8 @@ export function AppDialogs() {
     case undefined:
       return null
     case 'room':
-      return <RoomDialog />
+    case 'rooms':
+      return <RoomDialogs type={dialog.type} />
     case 'export':
       return <ExportImportDialog />
     case 'new-furniture':

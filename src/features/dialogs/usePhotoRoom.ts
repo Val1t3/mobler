@@ -21,7 +21,7 @@ export interface PhotoRoom {
   step: PhotoRoomStep
   /** First call to Claude; goes straight to the second one if there is nothing to measure. */
   analyze: (room: RoomDraft, photos: readonly PreparedPhoto[]) => Promise<void>
-  /** Second call to Claude, then the room replaces the scene. */
+  /** Second call to Claude, then the room is added and shown. */
   generate: (room: RoomDraft, photos: readonly PreparedPhoto[], analysis: PhotoAnalysis, measurements: readonly Measurement[]) => Promise<void>
   /** Stops the call in progress and goes back to the step before it. */
   cancel: () => void
@@ -61,7 +61,7 @@ export function usePhotoRoom(onDone: (scene: Scene) => void): PhotoRoom {
     const request = { room: { length, width, height }, photos: photos.map(toRequestPhoto), analysis, measurements: [...measurements] }
     const generated = await run(previous, (signal) => generateRoom(request, signal))
     if (!generated) return
-    const error = useLayoutStore.getState().importScene(generatedScene(room, generated, measurements))
+    const error = useLayoutStore.getState().importRooms(generatedScene(room, generated, measurements))
     if (error) return setStep({ ...previous, error })
     onDone(useLayoutStore.getState().scene)
   }

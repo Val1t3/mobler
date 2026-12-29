@@ -109,7 +109,7 @@ const toWall = ({ x1, y1, x2, y2, thickness, type }: GeneratedRoom['walls'][numb
 /**
  * The scene of a room generated from photos. The dimensions of the room and the measurements
  * are the user's: they replace whatever Claude answered. The scene is not valid yet (a wall may
- * leave the room, a window its wall): it enters the store through `importScene`, whose parser
+ * leave the room, a window its wall): it enters the store through `importRooms`, whose parser
  * (`parseScene`) repairs these.
  */
 export function generatedScene(room: RoomDimensions, generated: GeneratedRoom, measurements: readonly Measurement[]): Scene {

@@ -2,6 +2,8 @@ import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { WithTooltip } from '@/components/WithTooltip'
 import { cn } from '@/lib/utils'
+import { useLayoutStore } from '@/store/layout-store'
+import { selectRoom } from '@/store/selectors'
 import { useUiStore } from '@/store/ui-store'
 import { FurnitureInspector } from './FurnitureInspector'
 import { OpeningInspector } from './OpeningInspector'
@@ -16,6 +18,7 @@ const BODY_ID = 'inspector-body'
  */
 export function InspectorPanel() {
   const selection = useUiStore((s) => s.selection)
+  const roomId = useLayoutStore((s) => selectRoom(s).id)
   const collapsed = useUiStore((s) => s.collapsedPanels.inspector)
   const togglePanel = useUiStore((s) => s.togglePanel)
   const toggleLabel = collapsed ? 'Show the properties' : 'Hide the properties'
@@ -51,7 +54,7 @@ export function InspectorPanel() {
         ) : selection?.kind === 'opening' ? (
           <OpeningInspector key={selection.id} openingId={selection.id} />
         ) : (
-          <RoomInspector />
+          <RoomInspector key={roomId} />
         )}
       </div>
     </>

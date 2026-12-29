@@ -18,7 +18,7 @@ interface RoomStartChoiceProps {
 export function RoomStartChoice({ onChoose, onCancel }: RoomStartChoiceProps) {
   return (
     <>
-      <DialogDescription className="text-[13px]">The new room replaces the current one and its catalog. You can undo it.</DialogDescription>
+      <DialogDescription className="text-[13px]">The new room is added to your rooms. Click the name of the room, at the top, to go back to another one.</DialogDescription>
       <div className="grid gap-3 sm:grid-cols-2">
         {CHOICES.map(({ start, icon: Icon, title, text }) => (
           <button

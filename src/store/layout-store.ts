@@ -8,7 +8,7 @@ import { snapInstance } from '@/domain/geometry/snapping'
 import { clamp, distance, normalizeDegrees, round1, type Point } from '@/domain/geometry/math'
 import { createOpening, fitOpening, freePositionBeside, hostLength, resizeOpening, roundCenter, slideOpening, type OpeningEnd } from '@/domain/geometry/openings'
 import { bulgeInRoom, drawWall, fitWallInRoom, isWallInRoom, moveWallTo, roomiestBulge, wallLength, withWallLength, withWallType } from '@/domain/geometry/walls'
-import { parseScene, parseSceneJson } from '@/domain/import'
+import { parseRooms, parseRoomsJson, readableRooms, withUniqueRoomIds } from '@/domain/import'
 import { PlacementDraftSchema, type Instance } from '@/domain/instance'
 import { MIN_OPENING_WIDTH, OpeningDraftSchema, type Opening, type OpeningType } from '@/domain/opening'
 import { RoomDraftSchema, rectangleOutline, roomSize, type Room } from '@/domain/room'
@@ -18,8 +18,14 @@ import { createId } from '@/lib/ids'
 import { lengthRangeTag, maxLengthTag, minLengthTag } from '@/lib/length-tags'
 import { emptyHistory, record, redo, undo, type History } from './history'
 
-/** localStorage key of the saved scene. Bump the suffix if the saved format ever changes incompatibly. */
-export const SCENE_STORAGE_KEY = 'mobler-scene-v1'
+/** localStorage key of the saved rooms. Bump the suffix if the saved format ever changes incompatibly. */
+export const SCENE_STORAGE_KEY = 'mobler-scene-v2'
+
+/**
+ * Where the app saved its only scene before it held several rooms. Read when nothing is saved under the
+ * new key, never written: an older version of the app on the same origin cannot erase the other rooms.
+ */
+export const SINGLE_SCENE_STORAGE_KEY = 'mobler-scene-v1'
 
 /** Offset of a duplicated piece of furniture or wall from the original, in cm on both axes. */
 export const DUPLICATE_OFFSET = 20
@@ -37,10 +43,18 @@ export interface PlaceOptions {
 
 export type AddModelResult = { ok: true; modelId: string; instanceId?: string } | { ok: false; error: string }
 
+/** A room that is not shown: its scene, and the undo steps it gets back when it is opened. */
+export interface StoredRoom {
+  readonly scene: Scene
+  readonly history: History<Scene>
+}
+
 export interface LayoutState {
-  /** The scene: single source of truth for the room, the catalog and the layouts. */
+  /** The scene shown: single source of truth for the room, the catalog and the layouts. */
   scene: Scene
-  /** Undo and redo snapshots of the scene. Not persisted. */
+  /** The other rooms, the last one shown first. The room shown is never in this list. */
+  otherRooms: readonly StoredRoom[]
+  /** Undo and redo snapshots of the scene, which stay with its room. Not persisted. */
   history: History<Scene>
   /** The scene when the current gesture began, null outside a gesture: updates then skip their undo snapshot. */
   gestureStart: Scene | null
@@ -70,8 +84,14 @@ export interface LayoutState {
   /** Removes a model from the catalog with all its instances, in every layout. */
   deleteModel: (id: string) => void
 
-  /** Starts over with a new empty room and an empty catalog. Returns an error message if the input is invalid. */
+  /** Adds an empty room with an empty catalog, and shows it. Not an undo step. Returns an error message if the input is invalid. */
   createRoom: (input: unknown) => string | undefined
+  /** Shows another room, with its own undo steps. Ignored if there is no such room, or if it is already shown. */
+  openRoom: (id: string) => void
+  /** Renames any room, shown or not, as an undo step of that room. Returns an error message if the name is invalid. */
+  renameRoom: (id: string, name: unknown) => string | undefined
+  /** Deletes a room for good; if it is the one shown, the last one shown before it takes its place. The only room stays. */
+  deleteRoom: (id: string) => void
   /** Changes the room's name or dimensions; interior walls, windows and doors are moved back inside it. Returns an error message if the input is invalid. */
   updateRoom: (input: unknown) => string | undefined
   /** Builds an interior wall from `a` to `b` (cm), kept inside the room. Returns its id, or undefined if it is too short or too long. */
@@ -108,8 +128,11 @@ export interface LayoutState {
   /** Copies a window or a door beside the original. Returns the copy's id, or undefined if the wall has no free space for it. */
   duplicateOpening: (id: string) => string | undefined
   deleteOpening: (id: string) => void
-  /** Replaces the scene with an imported one (JSON text or parsed data). Returns an error message if it cannot be read. */
-  importScene: (input: unknown) => string | undefined
+  /**
+   * Adds the rooms of an exported file, or a single scene (JSON text or parsed data), and shows the
+   * first one. Not an undo step. Returns an error message if it cannot be read.
+   */
+  importRooms: (input: unknown) => string | undefined
 
   /** Steps back. Ignored during a gesture, so that a drag stays one undo step. */
   undo: () => void
@@ -192,9 +215,10 @@ const COPY_SUFFIX = ' (copy)'
 /** Name of a detached copy, cut so that it stays within the schema's 60 characters. */
 const copyName = (name: string) => name.slice(0, 60 - COPY_SUFFIX.length) + COPY_SUFFIX
 
-type SavedScene = { scene: Scene }
+/** What is saved. `scene` alone comes from SINGLE_SCENE_STORAGE_KEY. */
+type SavedRooms = { scene: Scene; otherScenes: Scene[] }
 
-const jsonStorage = createJSONStorage<SavedScene>(() => localStorage)
+const jsonStorage = createJSONStorage<SavedRooms>(() => localStorage)
 
 /**
  * Tells sceneStorage whether a gesture is running. The store creator plugs in the real check:
@@ -203,13 +227,17 @@ const jsonStorage = createJSONStorage<SavedScene>(() => localStorage)
 let isGesturing = (): boolean => false
 
 /**
- * Saves the scene, except during a gesture: a drag updates the scene on every frame, and
+ * Saves the rooms, except during a gesture: a drag updates the scene on every frame, and
  * serializing it each time is wasted work. endGesture changes the state, which saves it once.
  */
 const sceneStorage: typeof jsonStorage = jsonStorage && {
   ...jsonStorage,
+  getItem: (name) => jsonStorage.getItem(name) ?? jsonStorage.getItem(SINGLE_SCENE_STORAGE_KEY),
   setItem: (name, value) => (isGesturing() ? undefined : jsonStorage.setItem(name, value)),
 }
+
+/** The room to keep on screen while the rooms saved by another tab are read; undefined when the app starts. */
+let keptRoomId: string | undefined
 
 export const useLayoutStore = create<LayoutState>()(
   persist(
@@ -257,8 +285,20 @@ export const useLayoutStore = create<LayoutState>()(
         commit({ ...scene, room: { ...scene.room, openings: scene.room.openings.map((o) => (o === opening ? next : o)) } })
       }
 
+      /** Adds rooms and shows the first one; the room shown until then becomes the first of the others. */
+      const addRooms = (first: Scene, ...rest: Scene[]): void => {
+        get().endGesture()
+        const stored = rest.map((scene) => ({ scene, history: emptyHistory<Scene>() }))
+        set(({ scene, history, otherRooms }) => ({
+          scene: first,
+          history: emptyHistory(),
+          otherRooms: [{ scene, history }, ...stored, ...otherRooms],
+        }))
+      }
+
       return {
         scene: demoScene(),
+        otherRooms: [],
         history: emptyHistory(),
         gestureStart: null,
 
@@ -381,8 +421,40 @@ export const useLayoutStore = create<LayoutState>()(
         createRoom: (input) => {
           const draft = RoomDraftSchema.safeParse(input)
           if (!draft.success) return firstMessage(draft.error)
-          commit(emptyScene(draft.data))
+          addRooms(emptyScene(draft.data))
           return undefined
+        },
+
+        openRoom: (id) => {
+          const opened = get().otherRooms.find((r) => r.scene.room.id === id)
+          if (!opened) return
+          get().endGesture()
+          set(({ scene, history, otherRooms }) => ({ ...opened, otherRooms: [{ scene, history }, ...otherRooms.filter((r) => r !== opened)] }))
+        },
+
+        renameRoom: (id, input) => {
+          if (id === get().scene.room.id) return get().updateRoom({ name: input })
+          const draft = RoomDraftSchema.pick({ name: true }).safeParse({ name: input })
+          if (!draft.success) return firstMessage(draft.error)
+          const { name } = draft.data
+          const { otherRooms } = get()
+          const stored = otherRooms.find((r) => r.scene.room.id === id)
+          if (!stored) return 'This room no longer exists.'
+          const { scene, history } = stored
+          if (name === scene.room.name) return undefined
+          const renamed = { scene: { ...scene, room: { ...scene.room, name } }, history: record(history, scene) }
+          set({ otherRooms: otherRooms.map((r) => (r === stored ? renamed : r)) })
+          return undefined
+        },
+
+        deleteRoom: (id) => {
+          const { scene, otherRooms } = get()
+          if (id !== scene.room.id) {
+            if (otherRooms.some((r) => r.scene.room.id === id)) set({ otherRooms: otherRooms.filter((r) => r.scene.room.id !== id) })
+            return
+          }
+          const [next, ...rest] = otherRooms
+          if (next) set({ ...next, otherRooms: rest, gestureStart: null })
         },
 
         updateRoom: (input) => {
@@ -552,10 +624,12 @@ export const useLayoutStore = create<LayoutState>()(
           commit({ ...scene, room: { ...scene.room, openings: scene.room.openings.filter((o) => o.id !== id) } })
         },
 
-        importScene: (input) => {
-          const result = typeof input === 'string' ? parseSceneJson(input) : parseScene(input)
+        importRooms: (input) => {
+          const result = typeof input === 'string' ? parseRoomsJson(input) : parseRooms(input)
           if (!result.ok) return result.error
-          commit(result.scene)
+          const { scene, otherRooms } = get()
+          const [first, ...rest] = withUniqueRoomIds(result.scenes, [scene, ...otherRooms.map((r) => r.scene)].map((s) => s.room.id))
+          addRooms(first, ...rest)
           return undefined
         },
 
@@ -588,15 +662,29 @@ export const useLayoutStore = create<LayoutState>()(
       name: SCENE_STORAGE_KEY,
       version: 1,
       storage: sceneStorage,
-      partialize: (state) => ({ scene: state.scene }),
-      // Saved data comes from outside the app: it goes through the tolerant parser, and the
-      // demo scene stays if it cannot be repaired. Corrupted JSON never reaches merge: persist
+      partialize: (state) => ({ scene: state.scene, otherScenes: state.otherRooms.map((r) => r.scene) }),
+      // Saved data comes from outside the app: it goes through the tolerant parser,
+      // which leaves out the rooms it cannot repair, and the demo scene stays if none is left. Corrupted JSON never reaches merge: persist
       // catches the parse error and keeps the initial state.
       merge: (persisted, current) => {
-        const saved = typeof persisted === 'object' && persisted !== null && 'scene' in persisted ? persisted.scene : undefined
-        const result = parseScene(saved)
-        return result.ok ? { ...current, scene: result.scene } : current
+        if (typeof persisted !== 'object' || persisted === null || !('scene' in persisted)) return current
+        const others = 'otherScenes' in persisted && Array.isArray(persisted.otherScenes) ? persisted.otherScenes : []
+        const rooms = readableRooms([persisted.scene, ...others])
+        const scene = rooms.find((s) => s.room.id === keptRoomId) ?? rooms[0]
+        if (!scene) return current
+        const otherRooms = rooms.filter((s) => s !== scene).map((s) => ({ scene: s, history: emptyHistory<Scene>() }))
+        // The undo steps are dropped: after a change in another tab, they would bring back a scene from before it.
+        return { ...current, scene, otherRooms, history: emptyHistory(), gestureStart: null }
       },
     },
   ),
 )
+
+// Each tab saves every room: without the changes of the other tabs, it would erase the rooms added there.
+window.addEventListener('storage', (e) => {
+  if (e.key !== SCENE_STORAGE_KEY || e.newValue === null) return
+  keptRoomId = useLayoutStore.getState().scene.room.id
+  // localStorage is synchronous, and so is this: keptRoomId is read before it is cleared.
+  void useLayoutStore.persist.rehydrate()
+  keptRoomId = undefined
+})

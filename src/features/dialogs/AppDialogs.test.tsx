@@ -55,13 +55,31 @@ describe('AppDialogs', () => {
     await waitFor(() => expect(opener).toHaveFocus())
   })
 
+  it('gives the focus back to the name of the room after "My rooms", then "New room"', async () => {
+    render(
+      <>
+        <button type="button" onClick={() => ui().openDialog({ type: 'rooms' })}>
+          Living room
+        </button>
+        <AppDialogs />
+      </>,
+    )
+    const opener = screen.getByRole('button', { name: 'Living room' })
+    await userEvent.click(opener)
+    await userEvent.click(screen.getByRole('button', { name: 'New room' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New room' })
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement | null))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
   describe('new room', () => {
     async function openEmptyRoom() {
       open({ type: 'room' })
       await userEvent.click(screen.getByRole('button', { name: 'Start from scratch' }))
     }
 
-    it('replaces the room, empties the catalog and fits the view', async () => {
+    it('shows the new room, with an empty catalog, and fits the view', async () => {
       act(() => ui().select({ kind: 'furniture', id: instances()[0].id }))
       await openEmptyRoom()
       await replace('Name', 'Bedroom')
@@ -211,24 +229,100 @@ describe('AppDialogs', () => {
     })
   })
 
+  describe('my rooms', () => {
+    const rooms = () => screen.getAllByRole('listitem').map((li) => within(li).getAllByRole('button')[0].textContent)
+    const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
+
+    beforeEach(() => {
+      layout().createRoom({ name: 'Kitchen', length: 300, width: 200, height: 250 })
+      useUiStore.setState({ fitRequest: 0 })
+    })
+
+    it('lists the rooms with their size, and opens one', async () => {
+      open({ type: 'rooms' })
+      expect(rooms()).toEqual(['Kitchen300 × 200 cm · 0 pieces · shown now', 'Living room420 × 360 cm · 5 pieces'])
+      await click(/^Living room/)
+      expect(scene().room.name).toBe('Living room')
+      expect(ui()).toMatchObject({ dialog: null, selection: null, fitRequest: 1 })
+    })
+
+    it('renames a room with Enter or by leaving the field, and gives up on Escape without closing', async () => {
+      open({ type: 'rooms' })
+      await click('Rename Living room')
+      const field = () => screen.getByRole('textbox', { name: 'Room name' })
+      expect(field()).toHaveFocus()
+      await userEvent.keyboard('Lounge{Enter}')
+      expect(layout().otherRooms[0].scene.room.name).toBe('Lounge')
+      expect(layout().otherRooms[0].history.past).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Rename Lounge' })).toHaveFocus()
+
+      await click('Rename Kitchen')
+      await userEvent.keyboard('Nope{Escape}')
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      expect(ui().dialog).toEqual({ type: 'rooms' })
+      expect(scene().room.name).toBe('Kitchen')
+
+      await click('Rename Kitchen')
+      await userEvent.keyboard('Kitchenette')
+      await userEvent.tab()
+      expect(scene().room.name).toBe('Kitchenette')
+      // The first Escape closes the tooltip of the button that took the focus.
+      await userEvent.keyboard('{Escape}{Escape}')
+      expect(ui().dialog).toBeNull()
+    })
+
+    it('ends the renaming with a second click on its button', async () => {
+      open({ type: 'rooms' })
+      await click('Rename Kitchen')
+      await userEvent.keyboard('Kitchenette')
+      await click('Rename Kitchen')
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      expect(scene().room.name).toBe('Kitchenette')
+    })
+
+    it('deletes a room after confirmation, and keeps the only one', async () => {
+      open({ type: 'rooms' })
+      await click('Delete Kitchen')
+      await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+      expect(layout().otherRooms).toHaveLength(1)
+      await click('Delete Kitchen')
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('“Kitchen” and its furniture will be deleted.')
+      await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+      expect(scene().room.name).toBe('Living room')
+      expect(ui().fitRequest).toBe(1)
+      expect(await screen.findByRole('button', { name: 'Delete Living room' })).toBeDisabled()
+      expect(screen.getByRole('dialog')).toHaveTextContent('Your only room cannot be deleted.')
+    })
+
+    it('goes to the new room dialog', async () => {
+      open({ type: 'rooms' })
+      await click('New room')
+      expect(ui().dialog).toEqual({ type: 'room' })
+    })
+  })
+
   describe('export / import', () => {
-    it('shows the scene as JSON and imports an edited one', async () => {
+    it('shows the rooms as JSON and adds those of another one', async () => {
       open({ type: 'export' })
-      const json = screen.getByRole('textbox', { name: 'Scene JSON' })
+      const json = screen.getByRole('textbox', { name: 'Rooms JSON' })
       const exported = JSON.parse((json as HTMLTextAreaElement).value)
-      expect(exported.room.name).toBe('Living room')
-      const edited = JSON.stringify({ ...exported, room: { ...exported.room, name: 'Imported' } })
+      expect(exported).toEqual({ version: 2, rooms: [scene()] })
+      // The export itself would only duplicate the rooms.
+      expect(screen.getByRole('button', { name: 'Import this JSON' })).toBeDisabled()
+      const [room] = exported.rooms
+      const edited = JSON.stringify({ ...exported, rooms: [{ ...room, room: { ...room.room, name: 'Imported' } }] })
       await userEvent.clear(json)
       await userEvent.click(json)
       await userEvent.paste(edited)
       await userEvent.click(screen.getByRole('button', { name: 'Import this JSON' }))
       expect(scene().room.name).toBe('Imported')
+      expect(layout().otherRooms).toHaveLength(1)
       expect(ui()).toMatchObject({ dialog: null, fitRequest: 1 })
     })
 
     it('refuses an invalid JSON with the reason', async () => {
       open({ type: 'export' })
-      const json = screen.getByRole('textbox', { name: 'Scene JSON' })
+      const json = screen.getByRole('textbox', { name: 'Rooms JSON' })
       await userEvent.clear(json)
       await userEvent.type(json, 'nope')
       await userEvent.click(screen.getByRole('button', { name: 'Import this JSON' }))
@@ -240,7 +334,16 @@ describe('AppDialogs', () => {
       open({ type: 'export' })
       const file = new File(['{"hello": 1}'], 'scene.json', { type: 'application/json' })
       await userEvent.upload(screen.getByLabelText('Or load a .json file'), file)
-      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Scene JSON' })).toHaveValue('{"hello": 1}'))
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Rooms JSON' })).toHaveValue('{"hello": 1}'))
+    })
+
+    it('says so when the file loaded holds the current rooms', async () => {
+      open({ type: 'export' })
+      await userEvent.upload(screen.getByLabelText('Or load a .json file'), new File([serialized()], 'rooms.json', { type: 'application/json' }))
+      expect(await screen.findByText(/there is nothing to import/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Import this JSON' })).toBeDisabled()
+      await userEvent.type(screen.getByRole('textbox', { name: 'Rooms JSON' }), ' ')
+      expect(screen.queryByText(/there is nothing to import/)).not.toBeInTheDocument()
     })
 
     it('copies the text to the clipboard, or explains why it could not', async () => {
@@ -256,4 +359,4 @@ describe('AppDialogs', () => {
   })
 })
 
-const serialized = () => JSON.stringify(scene(), null, 2)
+const serialized = () => JSON.stringify({ version: 2, rooms: [scene()] }, null, 2)

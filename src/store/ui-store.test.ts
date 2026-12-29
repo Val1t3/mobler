@@ -186,3 +186,15 @@ describe('useUiStore', () => {
     expect(ui()).toMatchObject({ units: 'metric', gridSize: 10, collapsedPanels: { inspector: false, catalog: false } })
   })
 })
+
+describe('when another room is shown', () => {
+  it('drops the selection, even if the room is a copy, and fits the views', () => {
+    const { scene } = useLayoutStore.getState()
+    useUiStore.getState().select({ kind: 'furniture', id: scene.layouts[0].instances[0].id })
+    const { fitRequest } = useUiStore.getState()
+    useLayoutStore.getState().importRooms(scene)
+    expect(useUiStore.getState()).toMatchObject({ selection: null, fitRequest: fitRequest + 1 })
+    useLayoutStore.getState().updateRoom({ name: 'Copy' })
+    expect(useUiStore.getState().fitRequest).toBe(fitRequest + 1)
+  })
+})

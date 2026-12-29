@@ -4,7 +4,7 @@ Lay out your apartment the way you would in The Sims' build mode.
 
 mobler rebuilds your home from your measurements and photos. You then move your furniture around to try out new layouts, on a top-down 2D plan or in a 3D view.
 
-> **Project status:** one rectangular room at a time. Create it from its measurements, or let Claude rebuild it from photos, draw interior walls, place windows and doors, drag furniture from the catalog, and see the result on the plan and in 3D. Lengths are shown in centimeters or in feet and inches. The scene is saved in the browser, and can be exported and imported as JSON.
+> **Project status:** as many rectangular rooms as you want, shown one at a time. Create one from its measurements, or let Claude rebuild one from photos, draw interior walls, place windows and doors, drag furniture from the catalog, and see the result on the plan and in 3D. Lengths are shown in centimeters or in feet and inches. The rooms are saved in the browser, and can be exported and imported as one JSON file.
 
 ## Requirements
 
@@ -17,6 +17,12 @@ mobler rebuilds your home from your measurements and photos. You then move your 
 bun install
 bun run dev          # http://localhost:5173
 ```
+
+## Several rooms
+
+**New room** adds a room next to the ones you have. Click the name of the current room, at the top of the page, to see them all: open one, rename it or delete it. Each room has its own furniture catalog and its own undo steps.
+
+**Export / import** puts every room in a single JSON file. Importing a file adds its rooms to yours, it never replaces them. A file exported when mobler held a single room can still be imported.
 
 ## A room from photos
 
@@ -69,7 +75,7 @@ src/
 │   ├── plan2d/    # Top-down plan (Konva)
 │   ├── view3d/    # 3D scene (React Three Fiber), loaded on demand
 │   ├── inspector/ # Properties of the room or of the selection
-│   ├── dialogs/   # Room, furniture, export / import
+│   ├── dialogs/   # Rooms, furniture, export / import
 │   └── keyboard/  # Shortcuts
 ├── components/ui/ # Generated shadcn components
 └── lib/           # Utilities

@@ -11,25 +11,16 @@ import type { PreparedPhoto } from './photo-files'
 import { PhotoRoomSteps } from './PhotoRoomSteps'
 import { RoomStartChoice, type RoomStart } from './RoomStartChoice'
 import { usePhotoRoom } from './usePhotoRoom'
-import { useReturnFocus } from './useReturnFocus'
+import type { ReturnFocusHandlers } from './useReturnFocus'
 
-/** Shows the new room: nothing selected, the views fitted to it, the dialog closed. */
-function showNewRoom() {
-  const ui = useUiStore.getState()
-  ui.select(null)
-  ui.requestFit()
-  ui.closeDialog()
-}
-
-/** "New room": an empty rectangle, or a room that Claude rebuilds from photos. Both replace the whole scene. */
-export function RoomDialog() {
+/** "New room": an empty rectangle, or a room that Claude rebuilds from photos. Both are added to the user's rooms. */
+export function RoomDialog({ returnFocus }: { returnFocus: ReturnFocusHandlers }) {
   const closeDialog = useUiStore((s) => s.closeDialog)
-  const returnFocus = useReturnFocus()
   const [start, setStart] = useState<RoomStart>()
   const [values, setValues] = useState<RoomDraft>({ name: 'My room', length: 420, width: 360, height: 250 })
   const [photos, setPhotos] = useState<readonly PreparedPhoto[]>([])
   const photoRoom = usePhotoRoom((scene) => {
-    showNewRoom()
+    closeDialog()
     const placed = pluralize(currentLayoutOf(scene).instances.length, 'piece')
     useUiStore.getState().showFlash(`${placed} placed from your photos: check the positions and the sizes.`)
   })
@@ -47,7 +38,7 @@ export function RoomDialog() {
       >
         <DialogTitle className="text-2xl">New room</DialogTitle>
         {start === undefined && <RoomStartChoice onChoose={setStart} onCancel={closeDialog} />}
-        {start === 'empty' && <EmptyRoomForm values={values} onChange={setValues} onBack={() => setStart(undefined)} onDone={showNewRoom} />}
+        {start === 'empty' && <EmptyRoomForm values={values} onChange={setValues} onBack={() => setStart(undefined)} onDone={closeDialog} />}
         {start === 'photos' && (
           <PhotoRoomSteps
             photoRoom={photoRoom}

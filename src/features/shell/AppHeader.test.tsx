@@ -50,8 +50,10 @@ describe('AppHeader', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
   })
 
-  it('opens the new room and the export / import dialogs', async () => {
+  it('opens the rooms, the new room and the export / import dialogs', async () => {
     render(<AppHeader />)
+    await userEvent.click(screen.getByRole('button', { name: 'Living room' }))
+    expect(useUiStore.getState().dialog).toEqual({ type: 'rooms' })
     await userEvent.click(screen.getByRole('button', { name: 'New room' }))
     expect(useUiStore.getState().dialog).toEqual({ type: 'room' })
     await userEvent.click(screen.getByRole('button', { name: 'Export / import' }))
