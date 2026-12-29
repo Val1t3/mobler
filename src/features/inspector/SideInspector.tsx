@@ -4,6 +4,7 @@ import { distance, round1 } from '@/domain/geometry/math'
 import { OUTLINE_LIMITS, interiorAngle, sideEnds } from '@/domain/geometry/outline'
 import type { SideDraft } from '@/domain/room'
 import { parseNumberInput } from '@/lib/format'
+import { sideName } from '@/lib/outline-text'
 import { LENGTH_NOTES, UNIT_LABELS, formatLength, formatMessage } from '@/lib/units'
 import { addAndSelectCorner } from '@/store/edit-corners'
 import { useLayoutStore } from '@/store/layout-store'
@@ -14,7 +15,6 @@ import { Field } from './Field'
 import { ACTION_CLASS, NOTE_CLASS } from './inspector-styles'
 import { InspectorMessage } from './InspectorMessage'
 import { LengthField } from './LengthField'
-import { sideName } from './side-name'
 
 const { side, angle } = OUTLINE_LIMITS
 

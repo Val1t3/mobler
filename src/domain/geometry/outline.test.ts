@@ -1,6 +1,6 @@
 import { rectangleOutline } from '../room'
 import type { Wall } from '../wall'
-import { computeIssues, isOutsideRoom } from './collision'
+import { computeIssues, fitInRoom, isOutsideRoom } from './collision'
 import { distance, type Point } from './math'
 import {
   OUTLINE_LIMITS,
@@ -207,6 +207,22 @@ describe('furniture in a room of any shape', () => {
     const wide: Point[] = [[0, 0], [190, 0], [190, 210], [400, 210], [400, 300], [0, 300]]
     expect(computeIssues({ instances, models: [sofa], outline: wide }).size).toBe(0)
     expect(computeIssues({ instances, models: [{ ...sofa, shape: 'box' }], outline: wide }).get('i')?.out).toBe(true)
+  })
+
+  it.each(shapes)('comes back into the room from anywhere, and stays where it is inside: %s', (_, outline) => {
+    const small = { ...model, size: [60, 40, 80] satisfies [number, number, number] }
+    const { x1, y1, x2, y2 } = outlineBox(outline)
+    for (let x = x1 - 50; x <= x2 + 50; x += 25) {
+      for (let y = y1 - 50; y <= y2 + 50; y += 25) {
+        for (const rotation of [0, 45, 90]) {
+          const placement = { x, y, rotation }
+          const isOut = (at: typeof placement) => computeIssues({ instances: [{ id: 'i', modelId: 'm', ...at }], models: [small], outline }).size > 0
+          const fitted = fitInRoom(placement, small, outline)
+          expect(isOut(fitted), `${x}, ${y}, ${rotation}°`).toBe(false)
+          if (!isOut(placement)) expect(distance([fitted.x, fitted.y], [x, y])).toBeLessThanOrEqual(1)
+        }
+      }
+    }
   })
 
   it('sticks to a slanted wall along it, and to the inside of an L', () => {

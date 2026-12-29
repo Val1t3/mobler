@@ -6,7 +6,8 @@ import { createHandler } from './handler'
 
 const room = { length: 400, width: 300, height: 250 }
 const photos = [{ mediaType: 'image/jpeg', data: 'AAAA' }]
-const analysis = { orientation: 'The window is on top.', items: [], measurements: [] }
+const corners = [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }, { x: 0, y: 300 }]
+const analysis = { orientation: 'The window is on top.', shape: { corners, explanation: 'Seen as a rectangle.' }, items: [], measurements: [] }
 const generated = { furniture: [], windows: [], doors: [], walls: [] }
 
 const ask = vi.fn<(request: ClaudeRequest<unknown>) => Promise<unknown>>()
@@ -52,10 +53,22 @@ describe('the relay', () => {
     expect(ask.mock.calls[0][0]).toMatchObject({ photos, prompt: expect.stringContaining('Length (x): 400 cm. Width (y): 300 cm.') })
   })
 
+  it('gives Claude the walls confirmed by the user, not the shape it saw', async () => {
+    ask.mockResolvedValue(generated)
+    const outline = [[0, 0], [400, 0], [400, 150], [250, 300], [0, 300]]
+    await call({ path: '/generate', body: { room, photos, outline, analysis, measurements: [] } })
+    const { prompt } = ask.mock.calls[0][0]
+    expect(prompt).toContain('- wall 1: from (0, 0) to (400, 0), 400 long, its outer face towards the top of the plan; a piece with its back against it has rotation 0')
+    expect(prompt).toContain('- wall 3: from (400, 150) to (250, 300), 212.1 long, its outer face towards the ')
+    expect(prompt).toContain('has rotation 135')
+    expect(prompt).not.toContain('Seen as a rectangle.')
+  })
+
   it('generates the room, with the first answer and the measurements in the prompt', async () => {
     ask.mockResolvedValue(generated)
+    const outline = corners.map(({ x, y }) => [x, y])
     const measurements = [{ itemKey: 'desk', dimension: 'width', value: 143.5 }]
-    expect(await call({ path: '/generate', body: { room, photos, analysis, measurements } })).toEqual({ status: 200, body: generated })
+    expect(await call({ path: '/generate', body: { room, photos, outline, analysis, measurements } })).toEqual({ status: 200, body: generated })
     const { prompt } = ask.mock.calls[0][0]
     expect(prompt).toContain('The window is on top.')
     expect(prompt).toContain('143.5')
@@ -71,6 +84,7 @@ describe('the relay', () => {
     ['a text that is not JSON', 400, { body: '{' }],
     ['no photo', 400, { body: { room, photos: [] } }],
     ['a photo that is not base64', 400, { body: { room, photos: [{ mediaType: 'image/jpeg', data: '<svg>' }] } }],
+    ['walls that cross', 400, { path: '/generate', body: { room, photos, outline: [[0, 0], [400, 300], [400, 0], [0, 300]], analysis, measurements: [] } }],
     ['too large a body', 413, { body: ' '.repeat(33_000_001) }],
   ])('refuses %s', async (_, status, options) => {
     const answer = await call(options)

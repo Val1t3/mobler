@@ -1,10 +1,13 @@
 import { z } from 'zod'
-import { DimensionSchema, GenerateRequestSchema, GeneratedRoomSchema, PhotoAnalysisSchema, dimensionLimits, measurementError, measurementFields, type PhotoAnalysis } from './photo-room'
+import type { Point } from './geometry/math'
+import { DimensionSchema, GenerateRequestSchema, GeneratedRoomSchema, PhotoAnalysisSchema, dimensionLimits, estimatedOutline, measurementError, measurementFields, type PhotoAnalysis } from './photo-room'
+import { rectangleOutline } from './room'
 
 const item = (key: string, kind: 'furniture' | 'window' | 'door') => ({ key, kind, name: key, description: '', location: '' })
 
 const analysis: PhotoAnalysis = {
   orientation: 'The window is on the top wall.',
+  shape: { corners: [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }, { x: 0, y: 300 }], explanation: 'A plain rectangle.' },
   items: [item('desk', 'furniture'), item('window', 'window'), item('door', 'door')],
   measurements: [
     { itemKey: 'desk', dimension: 'width', hint: 'Along the wall' },
@@ -15,6 +18,35 @@ const analysis: PhotoAnalysis = {
     { itemKey: 'ghost', dimension: 'width', hint: 'Unknown item' },
   ],
 }
+
+describe('estimatedOutline', () => {
+  const size = { length: 400, width: 300 }
+  const estimate = (corners: Point[]) => estimatedOutline({ corners: corners.map(([x, y]) => ({ x, y })), explanation: '' }, size)
+  const lShape: Point[] = [[0, 0], [200, 0], [200, 150], [400, 150], [400, 300], [0, 300]]
+
+  it('keeps the shape Claude saw', () => {
+    expect(estimate(rectangleOutline(400, 300))).toEqual(rectangleOutline(400, 300))
+    expect(estimate(lShape)).toEqual(lShape)
+  })
+
+  it('stretches it to the dimensions of the user, from 0,0', () => {
+    expect(estimate(lShape.map(([x, y]): Point => [x / 2 + 30, y + 10]))).toEqual(lShape)
+    expect(estimate([[5, 5], [380, 5], [380, 290], [5, 290]])).toEqual(rectangleOutline(400, 300))
+  })
+
+  it('puts right a list of corners that goes the other way, repeats one or has one in the middle of a wall', () => {
+    expect(estimate(rectangleOutline(400, 300).toReversed())).toEqual(rectangleOutline(400, 300))
+    expect(estimate([[0, 0], [0, 0], [200, 0], [400, 0], [400, 300], [0, 300], [0, 0]])).toEqual(rectangleOutline(400, 300))
+  })
+
+  it.each<[string, Point[]]>([
+    ['nothing', []],
+    ['a line', [[0, 0], [100, 0], [200, 0]]],
+    ['walls that cross', [[0, 0], [400, 300], [400, 0], [0, 300]]],
+  ])('gives up on %s', (_, corners) => {
+    expect(estimate(corners)).toBeUndefined()
+  })
+})
 
 describe('photo room', () => {
   it('asks only for the measurements that make sense, once each', () => {
@@ -45,6 +77,7 @@ describe('photo room', () => {
       const request = {
         room: { length: 400, width: 300, height: 250 },
         photos: [{ mediaType: 'image/jpeg', data: 'AAAA' }],
+        outline: rectangleOutline(400, 300),
         analysis,
         measurements: [{ itemKey: 'window', dimension: 'sill', value }],
       }

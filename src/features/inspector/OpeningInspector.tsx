@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { round1 } from '@/domain/geometry/math'
 import type { OpeningProblem } from '@/domain/geometry/openings'
 import { OPENING_LIMITS, isRoomSide, sideIndex, type OpeningDraft, type OpeningType } from '@/domain/opening'
+import { sideName } from '@/lib/outline-text'
 import { LENGTH_NOTES, UNIT_LABELS, formatMessage, formatSize } from '@/lib/units'
 import { duplicateAndSelectOpening } from '@/store/duplicate-opening'
 import { useLayoutStore } from '@/store/layout-store'
@@ -12,7 +13,6 @@ import { DoorFields } from './DoorFields'
 import { LengthField } from './LengthField'
 import { ACTION_CLASS, DESTRUCTIVE_ACTION_CLASS, NOTE_CLASS, WARNING_CLASS } from './inspector-styles'
 import { InspectorMessage } from './InspectorMessage'
-import { sideName } from './side-name'
 
 const TITLES: Record<OpeningType, string> = { window: 'Window', door: 'Door' }
 

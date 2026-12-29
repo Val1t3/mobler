@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { GeneratedRoom, PhotoAnalysis } from '@/domain/photo-room'
-import { roomSize } from '@/domain/room'
+import { rectangleOutline, roomSize } from '@/domain/room'
 import { currentLayoutOf } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
 import { useUiStore } from '@/store/ui-store'
@@ -28,6 +28,7 @@ const ui = () => useUiStore.getState()
 
 const analysis: PhotoAnalysis = {
   orientation: 'The window is on the top wall.',
+  shape: { corners: [{ x: 0, y: 0 }, { x: 420, y: 0 }, { x: 420, y: 360 }, { x: 0, y: 360 }], explanation: 'Four square corners.' },
   items: [{ key: 'the desk', kind: 'furniture', name: 'Desk', description: 'Wooden', location: 'Top wall' }],
   measurements: [
     { itemKey: 'the desk', dimension: 'width', hint: 'Along the wall.' },
@@ -62,6 +63,11 @@ afterEach(() => void vi.unstubAllGlobals())
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
 const photo = (name: string) => new File(['x'], name, { type: 'image/jpeg' })
 
+/** Accepts the shape of the room as it is shown. */
+async function confirmShape() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm the shape' }))
+}
+
 /** Opens "From photos" with one photo. */
 async function openPhotos() {
   act(() => ui().openDialog({ type: 'room' }))
@@ -78,6 +84,7 @@ describe('a room from photos', () => {
     fetchMock.mockResolvedValueOnce(json(analysis)).mockResolvedValueOnce(json(generated))
     await openPhotos()
     await click('Analyze the photos')
+    await confirmShape()
     await userEvent.type(await screen.findByLabelText('Desk — width (cm)'), '143.5')
     expect(screen.getByLabelText('Desk — width (cm)')).toHaveAccessibleDescription('Along the wall.')
     await click('Generate the room')
@@ -87,7 +94,7 @@ describe('a room from photos', () => {
     const base = { room: { length: 420, width: 360, height: 250 }, photos: [{ mediaType: 'image/jpeg', data: 'AAAA' }] }
     expect(sentBody(0)).toEqual(base)
     // The depth was left empty: Claude estimates it.
-    expect(sentBody(1)).toEqual({ ...base, analysis, measurements: [{ itemKey: 'the desk', dimension: 'width', value: 143.5 }] })
+    expect(sentBody(1)).toEqual({ ...base, outline: rectangleOutline(420, 360), analysis, measurements: [{ itemKey: 'the desk', dimension: 'width', value: 143.5 }] })
 
     const { scene, history } = layout()
     expect(scene.models).toMatchObject([{ name: 'Desk', size: [143.5, 60, 75] }])
@@ -103,6 +110,7 @@ describe('a room from photos', () => {
     fetchMock.mockResolvedValueOnce(json(analysis)).mockResolvedValueOnce(json(generated))
     await openPhotos()
     await click('Analyze the photos')
+    await confirmShape()
     const width = await screen.findByLabelText('Desk — width (ft in)')
     await userEvent.type(width, 'wide')
     await click('Generate the room')
@@ -119,6 +127,7 @@ describe('a room from photos', () => {
     fetchMock.mockResolvedValueOnce(json({ ...analysis, measurements: [] })).mockResolvedValueOnce(json(generated))
     await openPhotos()
     await click('Analyze the photos')
+    await confirmShape()
     await waitFor(() => expect(ui().dialog).toBeNull())
     expect(layout().scene.models).toHaveLength(1)
   })
@@ -134,6 +143,7 @@ describe('a room from photos', () => {
     expect(screen.getByRole('alert')).toBeEmptyDOMElement()
 
     await click('Analyze the photos')
+    await confirmShape()
     await userEvent.type(await screen.findByLabelText('Desk — width (cm)'), '140')
     await click('Generate the room')
     expect(screen.getByRole('status')).toHaveTextContent('Claude is placing your furniture…')
@@ -163,9 +173,12 @@ describe('a room from photos', () => {
     expect(await screen.findByText('Claude is not signed in on this computer.')).toBeInTheDocument()
     expect(screen.getByLabelText('Name')).toHaveValue('Office')
     await click('Analyze the photos')
+    await confirmShape()
     await screen.findByLabelText('Desk — width (cm)')
     await click('Generate the room')
     expect(await screen.findByText('Your Claude plan has reached its usage limit.')).toBeInTheDocument()
+    await click('Back')
+    expect(screen.getByRole('heading', { name: 'Shape of the room' })).toBeInTheDocument()
     await click('Back')
     expect(screen.getByRole('img', { name: 'one.jpg' })).toBeInTheDocument()
   })
@@ -200,6 +213,173 @@ describe('a room from photos', () => {
     await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(8))
     expect(screen.getByRole('alert')).toHaveTextContent('Only 8 photos can be used: the last ones were left out.')
     expect(screen.getByRole('button', { name: 'Browse photos' })).toBeDisabled()
+  })
+})
+
+describe('the shape of the room seen in the photos', () => {
+  const corners = [[0, 0], [220, 0], [220, 160], [420, 160], [420, 360], [0, 360]]
+  const lAnalysis = { ...analysis, measurements: [], shape: { corners: corners.map(([x, y]) => ({ x, y })), explanation: 'The kitchen is in a recess.' } }
+
+  /** Goes to the confirmation of the shape. */
+  async function openShape(answer: unknown = lAnalysis) {
+    fetchMock.mockResolvedValueOnce(json(answer))
+    await openPhotos()
+    await click('Analyze the photos')
+    await screen.findByRole('heading', { name: 'Shape of the room' })
+  }
+  async function enter(label: string, value: string) {
+    await userEvent.clear(screen.getByLabelText(label))
+    await userEvent.type(screen.getByLabelText(label), value)
+  }
+
+  it('shows what Claude saw, and builds it once confirmed', async () => {
+    await openShape()
+    expect(screen.getByText('Claude: “The kitchen is in a recess.”')).toBeInTheDocument()
+    expect(screen.getByText(/^6 walls · 420 × 360 cm overall/)).toBeInTheDocument()
+    fetchMock.mockResolvedValueOnce(json(generated))
+    await confirmShape()
+    await waitFor(() => expect(ui().dialog).toBeNull())
+    expect(sentBody(1).outline).toEqual(corners)
+    expect(layout().scene.room.outline).toEqual(corners)
+  })
+
+  it('takes a typed length and angle, on Enter or when leaving the field, without confirming', async () => {
+    await openShape()
+    await userEvent.selectOptions(screen.getByLabelText('Selected wall'), 'Wall 2 of 6, on the right side')
+    expect(screen.getByLabelText('Its length (cm)')).toHaveValue(160)
+    await enter('Its length (cm)', '200{Enter}')
+    expect(screen.getByLabelText('Its length (cm)')).toHaveValue(200)
+    await enter('Angle before it (°)', '100')
+    // The click applies the value typed last, but its shape has to be seen before it is confirmed.
+    await click('Confirm the shape')
+    expect(screen.getByLabelText('Angle before it (°)')).toHaveValue(100)
+    expect(screen.getByRole('alert')).toHaveTextContent('The shape has just changed: check it, then confirm it.')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await click('Confirm the shape')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    const [, , corner] = sentBody(1).outline
+    expect(corner[0]).toBeGreaterThan(250)
+  })
+
+  it('applies what was typed when another wall is picked on the drawing', async () => {
+    await openShape()
+    await enter('Its length (cm)', '250')
+    const wall = screen.getByTestId('outline-editor').querySelector('[data-side="4"]')
+    if (!wall) throw new Error('The wall is not drawn')
+    await userEvent.click(wall)
+    expect(screen.getByLabelText('Selected wall')).toHaveValue('4')
+    await userEvent.selectOptions(screen.getByLabelText('Selected wall'), '0')
+    expect(screen.getByLabelText('Its length (cm)')).toHaveValue(250)
+  })
+
+  it('confirms at once when the value typed changes nothing, or after a press given up', async () => {
+    await openShape()
+    const confirm = screen.getByRole('button', { name: 'Confirm the shape' })
+    fireEvent.pointerDown(confirm)
+    await enter('Its length (cm)', '240{Enter}')
+    confirm.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(await screen.findByRole('alert')).not.toHaveTextContent('The shape has just changed')
+    await enter('Its length (cm)', '240')
+    await click('Confirm the shape')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+  })
+
+  it('refuses what is not a room, and does not go on with it', async () => {
+    await openShape()
+    await enter('Its length (cm)', '5')
+    await click('Confirm the shape')
+    expect(screen.getByRole('alert')).toHaveTextContent(/^The length must be between/)
+    await click('Confirm the shape')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await userEvent.selectOptions(screen.getByLabelText('Selected wall'), '1')
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement()
+  })
+
+  it('adds and removes corners, and goes from a rectangle back to the shape of Claude', async () => {
+    await openShape()
+    await click('Add a corner')
+    expect(screen.getByText(/^7 walls/)).toBeInTheDocument()
+    await click('Remove the corner at its end')
+    expect(screen.getByText(/^6 walls/)).toBeInTheDocument()
+    // The end of the last wall is the first corner.
+    await userEvent.selectOptions(screen.getByLabelText('Selected wall'), '5')
+    await click('Remove the corner at its end')
+    expect(screen.getByLabelText('Selected wall')).toHaveValue('4')
+    await click('Use a rectangle')
+    expect(screen.getByText(/^4 walls · 420 × 360 cm/)).toBeInTheDocument()
+    await click('Remove the corner at its end')
+    expect(screen.getByRole('button', { name: 'Remove the corner at its end' })).toBeDisabled()
+    await click('Back to Claude’s shape')
+    expect(screen.getByText(/^6 walls/)).toBeInTheDocument()
+  })
+
+  it('selects a wall with a click, and drags a corner on the drawing', async () => {
+    await openShape()
+    const svg = screen.getByTestId('outline-editor')
+    const [vx, vy, vw, vh] = (svg.getAttribute('viewBox') ?? '').split(' ').map(Number)
+    // One pixel per cm.
+    svg.getBoundingClientRect = () => new DOMRect(0, 0, vw, vh)
+    Object.assign(svg, { setPointerCapture: () => {} })
+    const part = (selector: string) => svg.querySelector(selector) ?? svg
+    const drag = (x: number, y: number, keys = {}) => fireEvent.pointerMove(svg, { pointerId: 1, clientX: x - vx, clientY: y - vy, ...keys })
+    fireEvent.pointerDown(part('[data-side="3"]'))
+    expect(screen.getByLabelText('Selected wall')).toHaveValue('3')
+
+    fireEvent.change(screen.getByLabelText('Its length (cm)'), { target: { value: '210' } })
+    const corner = () => part('[data-corner="2"]')
+    const at = () => [Number(corner().getAttribute('cx')), Number(corner().getAttribute('cy'))]
+    fireEvent.pointerDown(corner(), { pointerId: 1, button: 0, clientX: 220 - vx, clientY: 160 - vy })
+    // What was typed is applied when a corner is grabbed, even with a finger, which leaves the focus in the field.
+    expect(screen.getByLabelText('Its length (cm)')).toHaveValue(210)
+    // A click that shakes.
+    drag(222, 158)
+    expect(at()).toEqual([220, 160])
+    drag(253, 188)
+    expect(at()).toEqual([250, 190])
+    // In line with both neighbors.
+    drag(223, 157)
+    expect(at()).toEqual([220, 160])
+    drag(253, 188, { altKey: true })
+    expect(at()).toEqual([253, 188])
+    drag(283, 57, { shiftKey: true })
+    expect(at()).toEqual([276.6, 56.6])
+    // Walls that cross: the last shape stays.
+    drag(-200, 400)
+    expect(at()).toEqual([276.6, 56.6])
+    expect(svg.getAttribute('viewBox')).toBe([vx, vy, vw, vh].join(' '))
+    fireEvent.pointerUp(svg, { pointerId: 1 })
+    drag(253, 188)
+    expect(at()).toEqual([276.6, 56.6])
+  })
+
+  it('says when the shape made no sense, and starts from a rectangle', async () => {
+    await openShape({ ...lAnalysis, shape: { corners: [], explanation: 'Too dark.' } })
+    expect(screen.getByText(/Claude could not tell the shape of the room/)).toBeInTheDocument()
+    expect(screen.getByText(/^4 walls · 420 × 360 cm/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Back to Claude’s shape' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the corrected shape after the measurements, a failure or a cancelled call', async () => {
+    await openShape({ ...lAnalysis, measurements: analysis.measurements })
+    await click('Use a rectangle')
+    await confirmShape()
+    await screen.findByLabelText('Desk — width (cm)')
+    await click('Back')
+    expect(screen.getByText(/^4 walls/)).toBeInTheDocument()
+  })
+
+  it('comes back to the shape when the generation fails with nothing to measure', async () => {
+    await openShape()
+    await click('Use a rectangle')
+    fetchMock.mockResolvedValueOnce(json({ error: 'Your Claude plan has reached its usage limit.' }, 502)).mockImplementationOnce(pending)
+    await confirmShape()
+    expect(await screen.findByText('Your Claude plan has reached its usage limit.')).toBeInTheDocument()
+    expect(screen.getByText(/^4 walls/)).toBeInTheDocument()
+    await confirmShape()
+    await userEvent.keyboard('{Escape}')
+    expect(await screen.findByText(/^4 walls/)).toBeInTheDocument()
   })
 })
 

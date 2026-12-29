@@ -2,15 +2,9 @@ import { hostSegment } from '@/domain/geometry/openings'
 import type { Opening } from '@/domain/opening'
 import { rectangleOutline } from '@/domain/room'
 import type { Wall } from '@/domain/wall'
-import { draftLabel, fitLabel, openingLabel, sideLabel, wallLabel } from './label'
+import { draftLabel, fitLabel, openingLabel, wallLabel } from './label'
 
 describe('labels of the outline', () => {
-  it('writes the length of a side outside the room, vertical ones read from the bottom up', () => {
-    const outline = rectangleOutline(400, 300)
-    expect(sideLabel(outline, 0, 8, 'metric')).toEqual({ text: '400 cm', x: 200, y: -20, rotation: 0 })
-    expect(sideLabel(outline, 3, 8, 'metric')).toMatchObject({ text: '300 cm', x: -20, y: 150, rotation: -90 })
-  })
-
   it('gives each wall being drawn its angle with the one before', () => {
     const line: [number, number][] = [[0, 0], [100, 0], [100, 80], [100, 80]]
     expect(draftLabel(line, 0, 10, 'metric')).toEqual({ text: '100 cm', x: 50, y: -10, rotation: 0 })

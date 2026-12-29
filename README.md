@@ -36,7 +36,7 @@ A new room is a rectangle. On the plan, click one of its walls, then:
 
 ## A room from photos
 
-**New room → From photos** takes 1 to 8 photos and the dimensions of the room. Claude lists what it sees and asks for a few measurements, then places the furniture, the windows and the doors. Check the result: it is an estimate, except for what you measured.
+**New room → From photos** takes 1 to 8 photos and the dimensions of the room. Claude lists what it sees and draws the shape of the room, a rectangle unless the photos show something else. You confirm that shape, or correct it on the drawing. Claude then asks for a few measurements, and places the furniture, the windows and the doors. Check the result: it is an estimate, except for what you measured.
 
 It works only on a local server (`bun run dev` or `bun run preview`), which runs the `claude` command with your own subscription, without any API key. The photos are reduced and their metadata removed in the browser, then sent to Anthropic; mobler does not keep them.
 

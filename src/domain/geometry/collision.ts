@@ -1,8 +1,8 @@
 import type { FurnitureModel } from '../furniture-model'
 import type { Instance } from '../instance'
-import { parts } from './furniture'
-import { distance, type Point, type Polygon } from './math'
-import { distanceOutside, sideEnds, signedArea, type Outline } from './outline'
+import { furnitureBox, parts } from './furniture'
+import { clamp, distance, round1, type Point, type Polygon } from './math'
+import { deepestExcursion, distanceOutside, outlineBox, sideEnds, signedArea, type Outline } from './outline'
 
 /**
  * Separating axis test for two convex polygons. Shapes that only touch, or overlap
@@ -69,6 +69,40 @@ function crossesPolygon(a: Point, b: Point, polygon: Polygon): boolean {
  */
 export function isOutsideRoom(polygon: Polygon, outline: Outline): boolean {
   return polygon.some((p) => distanceOutside(outline, p) > TOLERANCE) || outline.some((_, k) => crossesPolygon(...sideEnds(outline, k), polygon))
+}
+
+type Placement = Pick<Instance, 'x' | 'y' | 'rotation'>
+
+/** Keeps a coordinate far enough from both ends of the room; a piece larger than the room is centered. */
+const keepBetween = (center: number, half: number, from: number, to: number) => (half * 2 > to - from ? (from + to) / 2 : clamp(center, from + half, to - half))
+
+/** Pushes given to a piece before giving up: each one follows the wall it goes the farthest through. */
+const MAX_PUSHES = 60
+
+/**
+ * The placement moved inside the room, as little as it can be. A piece that finds no place around a
+ * corner that points into the room only stays within the overall size of the room, where it is reported.
+ */
+export function fitInRoom<T extends Placement>(placement: T, model: Pick<FurnitureModel, 'size' | 'shape' | 'seatDepth' | 'returnSide'>, outline: Outline): T {
+  const isOut = (at: Placement) => parts(at, model).some((part) => isOutsideRoom(part, outline))
+  if (!isOut(placement)) return placement
+  const box = furnitureBox(placement, model)
+  const room = outlineBox(outline)
+  const within = {
+    ...placement,
+    x: round1(keepBetween(placement.x, (box.x2 - box.x1) / 2, room.x1, room.x2)),
+    y: round1(keepBetween(placement.y, (box.y2 - box.y1) / 2, room.y1, room.y2)),
+  }
+  let { x, y } = within
+  for (let k = 0; k < MAX_PUSHES && isOut({ ...placement, x, y }); k++) {
+    const excursions = parts({ ...placement, x, y }, model).flatMap((part) => deepestExcursion(outline, [...part, part[0]]) ?? [])
+    if (excursions.length === 0) break
+    const { point, nearest } = excursions.reduce((worst, e) => (e.depth > worst.depth ? e : worst))
+    x += nearest[0] - point[0]
+    y += nearest[1] - point[1]
+  }
+  const pushed = { ...placement, x: round1(x), y: round1(y) }
+  return isOut(pushed) ? within : pushed
 }
 
 /** What is wrong with a piece of furniture: out of the room, overlapping furniture, overlapping a wall, in the way of a door. */

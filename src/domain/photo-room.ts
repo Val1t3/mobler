@@ -2,7 +2,9 @@ import { z } from 'zod'
 import { lengthRangeTag } from '@/lib/length-tags'
 import { CategorySchema, FURNITURE_LIMITS, ShapeSchema } from './furniture-model'
 import { OPENING_LIMITS } from './opening'
-import { RoomDraftSchema } from './room'
+import { distance, round1, type Point } from './geometry/math'
+import { OUTLINE_LIMITS, clockwise, interiorAngle, isRectangle, outlineBox, outlineProblem } from './geometry/outline'
+import { DrawnOutlineSchema, RoomDraftSchema, rectangleOutline } from './room'
 
 /*
  * What the browser and the local relay (server/claude-room) exchange to build a room from photos.
@@ -38,7 +40,7 @@ const PhotoItemSchema = z.object({
   kind: z.enum(['furniture', 'window', 'door']),
   name: z.string().min(1).max(60).describe('Name shown to the user, such as "Desk" or "Left window"'),
   description: z.string().max(500).describe('What it looks like: shape, color, estimated size, how many copies'),
-  location: z.string().max(500).describe('Where it stands on the plan: which wall, how far from which corner, which way it faces'),
+  location: z.string().max(500).describe('Where it stands on the plan: which wall, how far from which corner, which way it faces. Name a wall by what stands on it: the user may still change the shape of the room'),
 })
 export type PhotoItem = z.infer<typeof PhotoItemSchema>
 
@@ -52,9 +54,19 @@ const MeasurementRequestSchema = z.object({
 })
 export type MeasurementRequest = z.infer<typeof MeasurementRequestSchema>
 
-/** First answer of Claude: what it sees, and what the user should measure. */
+const RoomShapeSchema = z.object({
+  corners: z
+    .array(z.object({ x: z.number().describe('In cm'), y: z.number().describe('In cm') }))
+    .max(OUTLINE_LIMITS.corners.max)
+    .describe('The corners of the floor, clockwise on the plan, starting from the top left one: four for a rectangle'),
+  explanation: z.string().max(300).describe('What the photos show of this shape, in one or two short sentences for the user, and what is uncertain'),
+})
+export type RoomShape = z.infer<typeof RoomShapeSchema>
+
+/** First answer of Claude: what it sees, the shape of the room for the user to confirm, and what they should measure. */
 export const PhotoAnalysisSchema = z.object({
   orientation: z.string().max(500).describe('Which real wall is the top wall of the plan, and which ones are the right, bottom and left walls'),
+  shape: RoomShapeSchema,
   items: z.array(PhotoItemSchema).max(60),
   measurements: z.array(MeasurementRequestSchema).max(MAX_MEASUREMENTS),
 })
@@ -69,6 +81,8 @@ export type AnalyzeRequest = z.infer<typeof AnalyzeRequestSchema>
 
 /** The calls keep no session: the second one sends everything again, with the first answer. */
 export const GenerateRequestSchema = AnalyzeRequestSchema.extend({
+  /** The shape of the room, confirmed or corrected by the user. */
+  outline: DrawnOutlineSchema,
   analysis: PhotoAnalysisSchema,
   measurements: z.array(MeasurementSchema).max(MAX_MEASUREMENTS),
 })
@@ -94,12 +108,11 @@ const GeneratedFurnitureSchema = z.object({
     .describe('Center of each copy: identical pieces share one entry'),
 })
 
-const RoomWallSchema = z.enum(['top', 'right', 'bottom', 'left'])
-
 const openingFields = {
   key: ItemKeySchema,
-  wall: RoomWallSchema,
-  offset: z.number().describe('Distance in cm from the left end (top and bottom walls) or the top end (left and right walls) of the wall to the CENTER of the opening'),
+  wall: z.number().int().describe('Number of the wall of the room that holds it'),
+  x: z.number().describe('CENTER of the opening on that wall, in cm on the plan'),
+  y: z.number().describe('CENTER of the opening on that wall, in cm on the plan'),
   width: cm,
   height: cm,
 }
@@ -112,7 +125,7 @@ export const GeneratedRoomSchema = z.object({
     .array(
       z.object({
         ...openingFields,
-        hinge: z.enum(['near', 'far']).describe('End of the door that holds the hinges: near is the closest to the end the offset is measured from'),
+        hinge: z.enum(['start', 'end']).describe('Side of the door that holds the hinges: the one closer to the start or to the end of its wall'),
         opensInward: z.boolean().describe('True if the leaf swings into the room'),
       }),
     )
@@ -120,12 +133,32 @@ export const GeneratedRoomSchema = z.object({
   walls: z
     .array(z.object({ x1: cm, y1: cm, x2: cm, y2: cm, thickness: cm, type: z.enum(['full', 'half']) }))
     .max(20)
-    .describe('Straight walls inside the room, by the ends of their center line; never the four outer walls'),
+    .describe('Straight walls inside the room, by the ends of their center line; never the numbered walls around it'),
 })
 export type GeneratedRoom = z.infer<typeof GeneratedRoomSchema>
 
 /** What the relay answers when it fails. The message is shown to the user. */
 export const RelayErrorSchema = z.object({ error: z.string().min(1) })
+
+/** Corners closer than this, in cm, are one. */
+const SAME_CORNER = 1
+/** A corner this close to 180° is not one, in degrees. */
+const FLAT_ANGLE = 1
+
+/**
+ * The outline that Claude saw, stretched to the overall dimensions typed by the user, which are exact.
+ * Undefined if it is not the shape of a room.
+ */
+export function estimatedOutline({ corners }: RoomShape, { length, width }: Pick<RoomSize, 'length' | 'width'>): Point[] | undefined {
+  const drawn = corners.map(({ x, y }): Point => [x, y]).filter((p, k, all) => distance(p, all[(k + 1) % all.length]) > SAME_CORNER)
+  if (drawn.length < OUTLINE_LIMITS.corners.min) return undefined
+  const { x1, y1, x2, y2 } = outlineBox(drawn)
+  if (x1 === x2 || y1 === y2) return undefined
+  const stretched = clockwise(drawn.map(([x, y]): Point => [round1(((x - x1) * length) / (x2 - x1)), round1(((y - y1) * width) / (y2 - y1))]))
+  const outline = stretched.filter((_, k) => Math.abs(interiorAngle(stretched, k) - 180) > FLAT_ANGLE)
+  if (outlineProblem(outline)) return undefined
+  return isRectangle(outline) ? rectangleOutline(length, width) : outline
+}
 
 /** The limits of a dimension of an item, in cm; undefined if that kind of item has no such dimension. */
 export function dimensionLimits(kind: PhotoItem['kind'], dimension: Dimension): { min: number; max: number } | undefined {

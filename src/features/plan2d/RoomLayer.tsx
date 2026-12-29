@@ -1,10 +1,10 @@
 import { Group, Layer, Line } from 'react-konva'
 import { distance } from '@/domain/geometry/math'
 import { isRectangle, outlineBox, outwardNormal, sideEnds, type Outline } from '@/domain/geometry/outline'
+import { sideLabel } from '@/lib/outline-text'
 import type { Units } from '@/lib/units'
 import { CenteredText } from './CenteredText'
 import { GridPattern } from './GridPattern'
-import { sideLabel } from './label'
 import type { PlanColors } from './usePlanColors'
 
 /** A wall shorter than this on screen, in pixels, has no space for its dimension. */

@@ -4,6 +4,7 @@ import { GenerationProgress } from './GenerationProgress'
 import { MeasurementsForm } from './MeasurementsForm'
 import type { PreparedPhoto } from './photo-files'
 import { PhotoRoomForm } from './PhotoRoomForm'
+import { RoomShapeForm } from './RoomShapeForm'
 import type { PhotoRoom } from './usePhotoRoom'
 
 interface PhotoRoomStepsProps {
@@ -17,7 +18,7 @@ interface PhotoRoomStepsProps {
 
 /** "From photos": the form or the progress of the current step. What was typed survives a failure and "Back". */
 export function PhotoRoomSteps({ photoRoom, values, onChange, photos, onPhotosChange, onBack }: PhotoRoomStepsProps) {
-  const { step, analyze, generate, cancel, back } = photoRoom
+  const { step, shape, reshape, analyze, confirmShape, generate, cancel, back } = photoRoom
   const [measured, setMeasured] = useState<Readonly<Record<string, number>>>({})
   switch (step.type) {
     case 'photos':
@@ -35,6 +36,20 @@ export function PhotoRoomSteps({ photoRoom, values, onChange, photos, onPhotosCh
             void analyze(values, photos)
           }}
         />
+      )
+    case 'shape':
+      return (
+        shape && (
+          <RoomShapeForm
+            outline={shape.outline}
+            onChange={reshape}
+            estimate={shape.estimate}
+            explanation={step.analysis.shape.explanation}
+            error={step.error}
+            onBack={back}
+            onConfirm={() => void confirmShape(values, photos, step.analysis)}
+          />
+        )
       )
     case 'measurements':
       return (

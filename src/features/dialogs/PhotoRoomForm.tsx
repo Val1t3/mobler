@@ -59,7 +59,7 @@ export function PhotoRoomForm({ values, onChange, photos, onPhotosChange, error,
       />
       <RoomFields values={values} onChange={onChange} />
       <DialogDescription className="text-[13px]">
-        Take photos from the corners, so that every wall is visible. They are sent to Anthropic through your Claude account, without their location.
+        Take photos from the corners, so that every wall is visible. If the room is not a rectangle, enter its longest dimensions: Claude finds its shape, and you confirm it. The photos are sent to Anthropic through your Claude account, without their location.
         {units === 'imperial' && ` ${LENGTH_NOTES.imperial}`}
       </DialogDescription>
       <FormError message={photoError ?? error} />

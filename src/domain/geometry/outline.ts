@@ -293,6 +293,12 @@ export function withSideMoved(outline: Outline, k: number, offset: number): Poin
   return withCorner(withCorner(outline, k, slide(a, at(outline, k - 1))), k + 1, slide(b, at(outline, k + 2)))
 }
 
+/** The outline moved so that its bounding box starts at 0,0. */
+export function atOrigin(outline: Outline): Point[] {
+  const { x1, y1 } = outlineBox(outline)
+  return outline.map((p) => rounded([p[0] - x1, p[1] - y1]))
+}
+
 /** `offset` rounded so that a side along x or y lands on a line of the grid; a slanted side moves by whole squares. */
 export function snapSideOffset(outline: Outline, k: number, offset: number, grid: number): number {
   const [nx, ny] = outwardNormal(outline, k)
