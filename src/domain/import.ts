@@ -3,11 +3,12 @@ import { safeColor } from '@/lib/color'
 import { createId } from '@/lib/ids'
 import { CATEGORIES } from './catalog'
 import { CategorySchema, ShapeSchema, type Category } from './furniture-model'
-import { distance, normalizeDegrees } from './geometry/math'
+import { distance, normalizeDegrees, round1, type Point } from './geometry/math'
 import { fitOpening, hostLength } from './geometry/openings'
+import { outlineBox, outlineProblem, signedArea } from './geometry/outline'
 import { fitWallInRoom } from './geometry/walls'
-import { HingeSchema, MIN_OPENING_WIDTH, OPENING_DEFAULTS, OPENING_LIMITS, ROOM_SIDES, SwingSchema } from './opening'
-import { ROOM_LIMITS, rectangleOutline, roomSize } from './room'
+import { HingeSchema, MIN_OPENING_WIDTH, OPENING_DEFAULTS, OPENING_LIMITS, SwingSchema, isRoomSide, roomSide, sideIndex } from './opening'
+import { ROOM_LIMITS, rectangleOutline } from './room'
 import { RoomsFileSchema, type RoomsFile } from './rooms-file'
 import { HALF_WALL_HEIGHT, WALL_LIMITS, WallTypeSchema, type WallType } from './wall'
 import { SceneSchema, type Scene } from './scene'
@@ -20,9 +21,9 @@ export type ImportResult = { ok: true; scene: Scene } | { ok: false; error: stri
  * Imports are tolerant: they accept files exported by mobler and the short field
  * names of the original prototype (`arm`, `side`, `pos`, `t`, `h`, `w`), coerce
  * numbers, fix colors and drop what cannot be repaired. Values are English only:
- * an unknown category becomes `other` and an unknown wall type `full`. The outline
- * becomes a rectangle from 0,0 with sides clamped to ROOM_LIMITS, an interior wall is
- * brought back inside it (shorter if it has to be), and a window or a door is
+ * an unknown category becomes `other` and an unknown wall type `full`. An outline
+ * that cannot be the one of a room becomes a rectangle from 0,0 with sides clamped to ROOM_LIMITS, an
+ * interior wall is brought back inside it (shorter if it has to be), and a window or a door is
  * narrowed and moved to fit in its host wall. References
  * are repaired too: a repeated id gets a fresh one, and what points to nothing (an
  * instance of an unknown model, a window or a door on an unknown wall) is dropped. The result
@@ -117,15 +118,50 @@ function normalizeOpening(raw: Raw) {
   }
 }
 
+type RawOpening = NonNullable<ReturnType<typeof normalizeOpening>>
+
+/** The outline of an imported room, and what its openings become: their host is a rank in the outline as it was in the file. */
+interface ImportedOutline {
+  outline: Point[]
+  rehost: (opening: RawOpening) => RawOpening
+}
+
+/** The outline as it is, clockwise and without repeated corners; the rectangle that reaches its farthest corner from 0,0 if it cannot be the one of a room. */
+function normalizeOutline(raw: unknown): ImportedOutline {
+  const points = list(raw).map(point).filter((p) => p !== null)
+  const corners = points.map(([x, y]): Point => [round1(x), round1(y)])
+  const isKept = corners.map((p, k) => distance(p, corners.at(k - 1) ?? p) > 0)
+  const kept = corners.filter((_, k) => isKept[k])
+  const reversed = signedArea(kept) < 0
+  const outline = reversed ? kept.toReversed() : kept
+  if (outlineProblem(outline)) {
+    const { x2, y2 } = points.length > 0 ? outlineBox(points) : { x2: 0, y2: 0 }
+    const { min, max } = ROOM_LIMITS.side
+    return { outline: rectangleOutline(clampNum(x2, min, min, max), clampNum(y2, min, min, max)), rehost: (o) => o }
+  }
+  const rehost = (o: RawOpening): RawOpening => {
+    const rank = sideIndex(o.host)
+    if (rank < 0 || rank >= corners.length) return o
+    // The side that starts at the last kept corner up to this one.
+    const count = isKept.slice(0, rank + 1).filter(Boolean).length
+    const k = (count - 1 + kept.length) % kept.length
+    if (!reversed) return { ...o, host: roomSide(k) }
+    const length = distance(kept[k], kept[(k + 1) % kept.length])
+    const turned = { host: roomSide((2 * kept.length - 2 - k) % kept.length), position: length - o.position }
+    return 'hinge' in o ? { ...o, ...turned, hinge: o.hinge === 'start' ? 'end' : 'start' } : { ...o, ...turned }
+  }
+  return { outline, rehost }
+}
+
 /**
  * Gives a fresh id to every id already seen, keeping the first occurrence.
- * `reserved` ids are treated as already seen.
+ * Ids for which `isReserved` holds are treated as already seen.
  */
-function dedupeIds<T extends { id: string }>(items: T[], prefix: string, reserved: readonly string[] = []): T[] {
-  const seen = new Set(reserved)
+function dedupeIds<T extends { id: string }>(items: T[], prefix: string, isReserved: (id: string) => boolean = () => false): T[] {
+  const seen = new Set<string>()
   return items.map((item) => {
     let id = item.id
-    while (seen.has(id)) id = createId(prefix)
+    while (seen.has(id) || isReserved(id)) id = createId(prefix)
     seen.add(id)
     return id === item.id ? item : { ...item, id }
   })
@@ -173,25 +209,23 @@ export function parseScene(input: unknown): ImportResult {
       'i',
     ),
   }))
-  // The room sides are reserved, so that a wall id never shadows e0–e3 as a window host.
+  // The room sides are reserved, so that a wall id never shadows one of them as a window host.
   const normalizedWalls = dedupeIds(
     list(room.walls)
       .filter(isObject)
       .map(normalizeWall)
       .filter((w) => w !== null),
     'w',
-    ROOM_SIDES,
+    isRoomSide,
   )
-  // The geometry assumes a rectangle from 0,0: rebuild it from the farthest corner.
-  const farthest = roomSize({ outline: list(room.outline).map(point).filter((p) => p !== null) })
-  const { min, max } = ROOM_LIMITS.side
-  const outline = rectangleOutline(clampNum(farthest.length, min, min, max), clampNum(farthest.width, min, min, max))
-  const walls = normalizedWalls.map((w) => fitWallInRoom(w, roomSize({ outline })))
+  const { outline, rehost } = normalizeOutline(room.outline)
+  const walls = normalizedWalls.map((w) => fitWallInRoom(w, outline)).filter((w) => w !== undefined)
   const openings = dedupeIds(
     list(room.openings)
       .filter(isObject)
       .map(normalizeOpening)
-      .filter((o) => o !== null),
+      .filter((o) => o !== null)
+      .map(rehost),
     'o',
   ).flatMap((o) => {
     const length = hostLength({ outline, walls }, o.host)
@@ -223,7 +257,7 @@ export function withUniqueRoomIds(scenes: readonly Scene[], reserved: readonly s
   const rooms = dedupeIds(
     scenes.map((s) => s.room),
     'r',
-    reserved,
+    (id) => reserved.includes(id),
   )
   return scenes.map((scene, k) => (rooms[k] === scene.room ? scene : { ...scene, room: rooms[k] }))
 }

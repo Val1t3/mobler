@@ -140,14 +140,14 @@ describe('collisions', () => {
   })
 
   it('detects corners outside the room', () => {
-    expect(isOutsideRoom(square(0, 0, 100), { length: 100, width: 100 })).toBe(false)
-    expect(isOutsideRoom(square(-1, 0, 100), { length: 100, width: 100 })).toBe(true)
+    expect(isOutsideRoom(square(0, 0, 100), rectangleOutline(100, 100))).toBe(false)
+    expect(isOutsideRoom(square(-1, 0, 100), rectangleOutline(100, 100))).toBe(true)
   })
 
   it('reports out-of-room, overlapping and wall-overlapping furniture', () => {
     const m = box([100, 50, 80])
     const issues = computeIssues({
-      room: { length: 300, width: 300 },
+      outline: rectangleOutline(300, 300),
       models: [m],
       instances: [
         { id: 'a', modelId: 'm', x: 50, y: 25, rotation: 0 },
@@ -166,18 +166,18 @@ describe('collisions', () => {
   })
 
   it('validates a drop position for the drag ghost', () => {
-    const room = { length: 300, width: 300 }
+    const room = rectangleOutline(300, 300)
     const ghost = square(100, 100, 50)
-    expect(isValidPlacement([ghost], ghost, [], room)).toBe(true)
-    expect(isValidPlacement([ghost], ghost, [[square(120, 120, 50)]], room)).toBe(false)
-    expect(isValidPlacement([ghost], ghost, [], room, [square(140, 100, 20)])).toBe(false)
-    expect(isValidPlacement([square(280, 0, 50)], square(280, 0, 50), [], room)).toBe(false)
+    expect(isValidPlacement([ghost], [], room)).toBe(true)
+    expect(isValidPlacement([ghost], [[square(120, 120, 50)]], room)).toBe(false)
+    expect(isValidPlacement([ghost], [], room, [square(140, 100, 20)])).toBe(false)
+    expect(isValidPlacement([square(280, 0, 50)], [], room)).toBe(false)
   })
 
   it('finds a free spot among the placed furniture', () => {
     const m = box([100, 50, 80])
     const scene = {
-      room: { length: 300, width: 300 },
+      outline: rectangleOutline(300, 300),
       models: [m],
       instances: [
         { id: 'a', modelId: 'm', x: 50, y: 25, rotation: 0 },
@@ -195,7 +195,7 @@ describe('collisions', () => {
   it('reports the furniture in the way of a door', () => {
     const m = box([100, 50, 80])
     const issues = computeIssues({
-      room: { length: 300, width: 300 },
+      outline: rectangleOutline(300, 300),
       models: [m],
       instances: [
         { id: 'a', modelId: 'm', x: 50, y: 25, rotation: 0 },
@@ -208,7 +208,7 @@ describe('collisions', () => {
 })
 
 describe('snapping', () => {
-  const room = { length: 420, width: 360 }
+  const room = rectangleOutline(420, 360)
   const m = box([100, 50, 80])
 
   it('aligns the top-left corner of the bounding box on the grid', () => {
@@ -254,7 +254,7 @@ describe('snapping', () => {
 })
 
 describe('stats', () => {
-  const room = { length: 420, width: 360 }
+  const room = rectangleOutline(420, 360)
 
   it('computes the floor area and the volume', () => {
     expect(floorArea(room)).toBe(151200)
@@ -265,7 +265,7 @@ describe('stats', () => {
     const m = box([100, 50, 80])
     const instances = [{ id: 'a', modelId: 'm', x: 0, y: 0, rotation: 0 }, { id: 'b', modelId: 'gone', x: 0, y: 0, rotation: 0 }]
     expect(freeFloorArea(room, instances, [m])).toBe(146200)
-    expect(freeFloorArea({ length: 10, width: 10 }, instances, [m])).toBe(0)
+    expect(freeFloorArea(rectangleOutline(10, 10), instances, [m])).toBe(0)
   })
 
   it('measures the clearance to each wall', () => {

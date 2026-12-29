@@ -17,7 +17,8 @@ export interface Box {
 
 /** Rounds to one decimal (a millimeter), the precision stored in the scene. */
 export function round1(value: number): number {
-  return Math.round(value * 10) / 10
+  // Adding 0 turns -0 into 0.
+  return Math.round(value * 10) / 10 + 0
 }
 
 export function clamp(value: number, min: number, max: number): number {

@@ -5,16 +5,18 @@ import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout-store'
 import { selectRoom } from '@/store/selectors'
 import { useUiStore } from '@/store/ui-store'
+import { CornerInspector } from './CornerInspector'
 import { FurnitureInspector } from './FurnitureInspector'
 import { OpeningInspector } from './OpeningInspector'
 import { RoomInspector } from './RoomInspector'
+import { SideInspector } from './SideInspector'
 import { WallInspector } from './WallInspector'
 
 const BODY_ID = 'inspector-body'
 
 /**
- * The properties panel: the selected piece of furniture, interior wall, window or door, or the room
- * when nothing is selected. It folds into a narrow strip (persisted in ui-store).
+ * The properties panel: the selected piece of furniture, interior wall, window or door, side or corner of the
+ * room, or the room when nothing is selected. It folds into a narrow strip (persisted in ui-store).
  */
 export function InspectorPanel() {
   const selection = useUiStore((s) => s.selection)
@@ -53,6 +55,10 @@ export function InspectorPanel() {
           <WallInspector key={selection.id} wallId={selection.id} />
         ) : selection?.kind === 'opening' ? (
           <OpeningInspector key={selection.id} openingId={selection.id} />
+        ) : selection?.kind === 'side' ? (
+          <SideInspector key={`side-${selection.index}`} index={selection.index} />
+        ) : selection?.kind === 'corner' ? (
+          <CornerInspector index={selection.index} />
         ) : (
           <RoomInspector key={roomId} />
         )}

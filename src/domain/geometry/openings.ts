@@ -1,7 +1,8 @@
 import { createId } from '@/lib/ids'
-import { MIN_OPENING_WIDTH, OPENING_DEFAULTS, OPENING_LIMITS, ROOM_SIDES, isRoomSide, type Door, type Opening, type OpeningType } from '../opening'
-import { OUTER_WALL_THICKNESS, type Room } from '../room'
+import { MIN_OPENING_WIDTH, OPENING_DEFAULTS, OPENING_LIMITS, isRoomSide, roomSide, sideIndex, type Door, type Opening, type OpeningType } from '../opening'
+import type { Room } from '../room'
 import { clamp, distance, round1, type Point, type Polygon } from './math'
+import { OUTER_WALL_THICKNESS, sideEnds } from './outline'
 
 /** A wall that can hold windows and doors, as a segment on the plan, in cm. */
 export interface HostSegment {
@@ -31,8 +32,8 @@ const SPACING = 20
 const TOLERANCE = 0.01
 
 /**
- * The wall that hosts an opening: a side of the room (`e0`/`e2` run along x, `e1`/`e3` along y)
- * or an interior full wall. Undefined if there is no such wall.
+ * The wall that hosts an opening: a side of the room or an
+ * interior full wall. Undefined if there is no such wall.
  */
 export function hostSegment(room: Pick<Room, 'outline' | 'walls'>, host: string): HostSegment | undefined {
   const build = (a: Point, b: Point, faces: HostSegment['faces']): HostSegment => {
@@ -40,8 +41,8 @@ export function hostSegment(room: Pick<Room, 'outline' | 'walls'>, host: string)
     return { a, b, length, direction: [(b[0] - a[0]) / (length || 1), (b[1] - a[1]) / (length || 1)], faces }
   }
   if (isRoomSide(host)) {
-    const k = ROOM_SIDES.indexOf(host)
-    return build(room.outline[k], room.outline[(k + 1) % room.outline.length], [-OUTER_WALL_THICKNESS, 0])
+    const k = sideIndex(host)
+    return k < room.outline.length ? build(...sideEnds(room.outline, k), [-OUTER_WALL_THICKNESS, 0]) : undefined
   }
   const wall = room.walls.find((w) => w.id === host && w.type === 'full')
   return wall && build(wall.a, wall.b, [-wall.thickness / 2, wall.thickness / 2])
@@ -111,7 +112,7 @@ export interface NearestHost {
 export function nearestHost(room: Pick<Room, 'outline' | 'walls'>, p: Point, reach: number): NearestHost | undefined {
   let best: NearestHost | undefined
   let bestDistance = reach
-  for (const host of [...ROOM_SIDES, ...room.walls.map((w) => w.id)]) {
+  for (const host of [...room.outline.map((_, k) => roomSide(k)), ...room.walls.map((w) => w.id)]) {
     const segment = hostSegment(room, host)
     if (!segment || segment.length < MIN_OPENING_WIDTH) continue
     const along = positionAlong(segment, p)

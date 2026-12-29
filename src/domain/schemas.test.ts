@@ -91,7 +91,7 @@ describe('WallSchema and OpeningSchema', () => {
   })
 
   it('recognizes the sides of the room', () => {
-    expect(['e0', 'e3', 'w1', 'e4'].map(isRoomSide)).toEqual([true, true, false, false])
+    expect(['e0', 'e39', 'w1', 'e40'].map(isRoomSide)).toEqual([true, true, false, false])
   })
 })
 
@@ -103,9 +103,15 @@ describe('RoomSchema', () => {
     expect(roomSize(room)).toEqual({ length: 420, width: 360 })
   })
 
+  it('takes any other shape, wherever it stands', () => {
+    const outline = [[100, 100], [500, 100], [500, 300], [400, 400], [100, 400]]
+    const room = RoomSchema.parse({ id: 'r', name: 'Bedroom', outline, height: 250 })
+    expect(room.outline).toEqual(outline)
+    expect(roomSize(room)).toEqual({ length: 400, width: 300 })
+  })
+
   it.each([
-    ['a triangle', [[0, 0], [300, 0], [150, 200]]],
-    ['an offset rectangle', [[100, 100], [500, 100], [500, 400], [100, 400]]],
+    ['a bow tie', [[0, 0], [400, 300], [400, 0], [0, 300]]],
     ['a counterclockwise rectangle', [[0, 0], [0, 300], [400, 300], [400, 0]]],
     ['a side longer than the limit', rectangleOutline(ROOM_LIMITS.side.max + 1, 300)],
     ['a side shorter than the limit', rectangleOutline(400, ROOM_LIMITS.side.min - 1)],

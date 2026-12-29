@@ -110,7 +110,8 @@ src/
     generated-scene.ts  the scene of a room generated from photos (pure)
     rooms-file.ts     schema of the exported JSON: every room
     import.ts         tolerant parsing of imported JSON (English values only), of one scene or several rooms, serialization
-    geometry/         pure functions: math, furniture outlines (L-shaped corner sofa), SAT collisions
+    geometry/         pure functions: math, the outline of the room (outline.ts: measures, inside and outside, edits, what makes it valid; reshape.ts: a room
+                      with a new outline, its walls and openings following), furniture outlines (L-shaped corner sofa), SAT collisions
                       and conflicts, snapping, room stats, windows and doors (openings.ts: host wall, placement, resizing, problems, floor swept by a door),
                       interior walls (walls.ts: arc, outline, segments for the collisions, edits)
   store/
@@ -120,20 +121,21 @@ src/
                       the open dialog, the status bar's flash message
     selectors.ts      derived data: list of the rooms, current layout, conflicts, problems and host walls of the windows and doors, furniture in the way of a door, counters (memoized)
     use-units.ts      the units the user picked (hook)
+    edit-corners.ts   adds or removes a corner of the room and selects the result, or flashes why not (three callers)
     duplicate-opening.ts  duplicates a window or a door and selects the copy, or flashes that its wall is full (three callers)
   features/
     shell/            AppShell (page grid), AppHeader (room name that opens the rooms, New room, units, undo/redo, export), StatusBar (counters,
-                      flash message), ViewModeSwitch (2D / both / 3D), ToolBar (select, walls, window, door) and PlanHint, ViewErrorBoundary
+                      flash message), ViewModeSwitch (2D / both / 3D), ToolBar (select, room shape, walls, window, door) and PlanHint, ViewErrorBoundary
     catalog/          CatalogTray (tabs, search, category filter, ×N badges, fold), FurnitureThumbnail,
                       catalog-entries.ts (pure list and filter), useCatalogDrag (drag a thumbnail onto the plan)
     plan2d/           Konva plan: viewport.ts (pure world ↔ screen math, fit, zoom, pan) + useViewport,
-                      RoomLayer and GridPattern, FurnitureShape (rotation handle), WallShape and WallOverlay (length, handles), OpeningShape, DoorLeaf and OpeningOverlay (windows and doors),
+                      RoomLayer and GridPattern, SideShape and CornerHandles (outer walls), OutlineDraft and useOutlineDrawing (drawing the room), FurnitureShape (rotation handle), WallShape and WallOverlay (length, handles), OpeningShape, DoorLeaf and OpeningOverlay (windows and doors),
                       DropGhost, ClearanceLines, usePlanInteractions (select, move, rotate, pan, draw and reshape walls,
-                      place, slide and resize windows and doors), MiniToolbar, WallToolbar and OpeningToolbar, GridSizeSelect
+                      place, slide and resize windows and doors), MiniToolbar, WallToolbar, OpeningToolbar, SideToolbar and CornerToolbar, GridSizeSelect
     view3d/           R3F scene, lazy-loaded: geometry.ts (pure: plan → 3D coordinates, furniture and wall geometry, window and door holes and panels, cut walls,
                       default camera), CameraRig (orbit, pan, zoom, fit), Room3D (parquet, outer walls), Furniture3D and
                       InteriorWall3D, Window3D and Door3D (on SelectableSolid: edges, tint, click), Lights
-    inspector/        InspectorPanel (foldable): RoomInspector, FurnitureInspector, WallInspector, OpeningInspector; Field / LengthField / SelectField commit on the
+    inspector/        InspectorPanel (foldable): RoomInspector, FurnitureInspector, WallInspector, OpeningInspector, SideInspector, CornerInspector; Field / LengthField / SelectField commit on the
                       native change event (Enter, blur), one undo step per edit
     dialogs/          AppDialogs renders the dialog requested in ui-store: RoomDialogs (My rooms and New room, which share the focus to give back), RoomDialog (RoomStartChoice, then EmptyRoomForm
                       or PhotoRoomSteps, driven by usePhotoRoom), RoomsDialog (open, rename, delete; one RoomRow each), FurnitureDialog (new, from a template, edit, delete),
@@ -150,7 +152,7 @@ server/
 
 ### Data model
 
-A `Scene` holds a `room` (name, rectangular `outline`, ceiling `height`, interior `walls`, `openings`: windows and doors), the furniture catalog `models` (name, category, shape `box | cylinder | angle`, size `[width, depth, height]`, color, link) and `layouts`, each a list of `instances` (`modelId`, `x`, `y`, `rotation`). Several instances can share one model: editing the model changes all of them. Only `currentLayout` is shown in the UI.
+A `Scene` holds a `room` (name, `outline`, ceiling `height`, interior `walls`, `openings`: windows and doors), the furniture catalog `models` (name, category, shape `box | cylinder | angle`, size `[width, depth, height]`, color, link) and `layouts`, each a list of `instances` (`modelId`, `x`, `y`, `rotation`). Several instances can share one model: editing the model changes all of them. Only `currentLayout` is shown in the UI.
 
 A scene is one room with its own catalog. The user has several: the store holds the one shown in `scene` and the others in `otherRooms` (`{ scene, history }`, the last one shown first), never the same room in both. `room.id` identifies a room and is unique among them. The exported file (`RoomsFileSchema`) is `{ version: 2, rooms: Scene[] }`, the room shown first.
 
@@ -175,6 +177,11 @@ A scene is one room with its own catalog. The user has several: the store holds 
 - Dialogs have no Radix trigger, so their content spreads `useReturnFocus`, which gives the focus back to the control that opened them.
 - The inspector shows the store's values and keeps what the user types as a local draft until it is committed; the store action validates it and returns the message shown under the fields. A refused value puts the stored one back.
 - The plan's Konva stage carries the viewport transform (scale and offset), so every shape is drawn in world centimeters; only `plan2d/viewport.ts` converts to screen pixels. Gestures go through `usePlanInteractions`, with one undo step per drag (`beginGesture` on the first move). Keyboard shortcuts go through the pure keymap in `features/keyboard/keymap.ts`, never through `keydown` listeners in components.
+- The outline of a room is a polygon with straight sides, listed clockwise, so that the inside is on the right of each side; it needs not start at 0,0, and nothing else moves when a corner goes left or up. `outlineProblem` says what is wrong with one (3 to 40 corners, no crossing, sides, angles and overall size within `OUTLINE_LIMITS`). It can be concave: two points inside do not mean that the line between them is, so use `isInside`, `deepestExcursion` or `reachFrom`, never the bounding box (`outlineBox`, `roomSize`), which is only for fitting views and showing sizes.
+- Side `k` goes from corner `k` to the next one and hosts openings as `e<k>`. These ids are ranks: an action that adds, removes or redraws corners renumbers the hosts in the same step. All of them go through `withOutline`, which keeps the openings where they are on the plan and brings the interior walls back inside. A drag that would make the outline invalid keeps the last valid one; a typed value is refused with a message. Only a rectangle has a `length` and a `width` in `updateRoom`.
+- Outer walls are 12 cm thick outside the outline and joined by miters (`sideMiters`), in 2D and in 3D. A side or a corner is selected on the plan only, as `{ kind: 'side' | 'corner', index }`.
+- The outline being drawn is `outlineDraft` in `ui-store` (not persisted), since the keyboard removes its last corner and closes it; where the pointer aims stays in `useOutlineDrawing`. The scene changes once, when it is closed (`drawOutline`): openings with no new wall nearby are removed, and the status bar says how many.
+- The plan and the 3D camera are not fitted again while the room is dragged, so that nothing moves under the pointer.
 - Interior walls: `a` and `b` are the ends of the center line; `bulge` is the signed height of the arc of a curved wall, positive on the right going from `a` to `b` on the plan. A full wall takes its height from the room (`wallHeight`), never from its own `height`. `updateWall` serves both the inspector and the handles of the plan. An action that changes a wall keeps its windows and doors valid: they are moved back inside it, only full walls hold them, and deleting the wall deletes them.
 - Interior walls never leave the room (`isWallInRoom`, checked by `SceneSchema`): the center line stays on the floor, and the body goes no further than the outer walls, so that a slanted wall can still join one. Drawing and dragging stop at the outer walls, `moveWall`, `updateRoom` and imports bring walls back with `fitWallInRoom`, and `updateWall` refuses typed ends, length or bulge that would take the wall out (a new thickness or type moves it back inside instead).
 - A wall being drawn is gesture state local to `usePlanInteractions`; it enters the scene on release (`addWall`), and Escape gives it up. The tool stays active for the next wall. A building tool needs the plan: `setTool` leaves the 3D-only view, and `setViewMode('3d')` goes back to the select tool.

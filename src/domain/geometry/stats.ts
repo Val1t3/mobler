@@ -2,20 +2,21 @@ import type { FurnitureModel } from '../furniture-model'
 import type { Instance } from '../instance'
 import { footprintArea } from './furniture'
 import type { Box, Point } from './math'
+import { distanceToWall, isInside, signedArea, type Outline } from './outline'
 
 /** Floor area of the room, in cm². */
-export function floorArea(room: { length: number; width: number }): number {
-  return room.length * room.width
+export function floorArea(outline: Outline): number {
+  return Math.abs(signedArea(outline))
 }
 
 /** Volume of the room, in cm³. */
-export function roomVolume(room: { length: number; width: number }, height: number): number {
-  return room.length * room.width * height
+export function roomVolume(outline: Outline, height: number): number {
+  return floorArea(outline) * height
 }
 
 /** Floor area not covered by furniture, in cm² (never negative). */
 export function freeFloorArea(
-  room: { length: number; width: number },
+  outline: Outline,
   instances: readonly Instance[],
   models: readonly FurnitureModel[],
 ): number {
@@ -24,15 +25,21 @@ export function freeFloorArea(
     const m = byId.get(i.modelId)
     return m ? sum + footprintArea(m) : sum
   }, 0)
-  return Math.max(0, floorArea(room) - covered)
+  return Math.max(0, floorArea(outline) - covered)
 }
 
-/** Distance from the furniture's bounding box to each wall of the room, in cm. */
-export function wallClearances(
-  box: Box,
-  room: { length: number; width: number },
-): { left: number; right: number; top: number; bottom: number } {
-  return { left: box.x1, right: room.length - box.x2, top: box.y1, bottom: room.width - box.y2 }
+/** Gaps between a piece of furniture and the walls it faces, in cm: negative past a wall, undefined if its center is out of the room. */
+export type WallClearances = Record<'left' | 'right' | 'top' | 'bottom', number | undefined>
+
+/** Distance from the middle of each side of the furniture's bounding box to the wall of the room it faces. */
+export function wallClearances({ x1, y1, x2, y2 }: Box, outline: Outline): WallClearances {
+  const center: Point = [(x1 + x2) / 2, (y1 + y2) / 2]
+  const gap = (v: Point, half: number) => {
+    const reach = isInside(outline, center) ? distanceToWall(outline, center, v) : undefined
+    return reach === undefined ? undefined : reach - half
+  }
+  const [halfLength, halfWidth] = [(x2 - x1) / 2, (y2 - y1) / 2]
+  return { left: gap([-1, 0], halfLength), right: gap([1, 0], halfLength), top: gap([0, -1], halfWidth), bottom: gap([0, 1], halfWidth) }
 }
 
 /** Below this clearance (cm), the plan and the inspector flag the gap as tight. */
@@ -52,15 +59,15 @@ export interface Clearance {
  * Dimension lines from the middle of each side of the furniture's bounding box to the
  * facing wall of the room. Gaps under 1 cm (furniture against the wall) are left out.
  */
-export function clearanceLines(box: Box, room: { length: number; width: number }): Clearance[] {
+export function clearanceLines(box: Box, outline: Outline): Clearance[] {
   const cx = (box.x1 + box.x2) / 2
   const cy = (box.y1 + box.y2) / 2
-  const gaps = wallClearances(box, room)
+  const { left = 0, right = 0, top = 0, bottom = 0 } = wallClearances(box, outline)
   const lines: [Point, Point, number][] = [
-    [[0, cy], [box.x1, cy], gaps.left],
-    [[box.x2, cy], [room.length, cy], gaps.right],
-    [[cx, 0], [cx, box.y1], gaps.top],
-    [[cx, box.y2], [cx, room.width], gaps.bottom],
+    [[box.x1 - left, cy], [box.x1, cy], left],
+    [[box.x2, cy], [box.x2 + right, cy], right],
+    [[cx, box.y1 - top], [cx, box.y1], top],
+    [[cx, box.y2], [cx, box.y2 + bottom], bottom],
   ]
   return lines
     .filter(([, , value]) => value >= 1)

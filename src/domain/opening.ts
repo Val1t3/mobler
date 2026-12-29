@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { lengthRangeTag } from '../lib/length-tags'
+import { OUTLINE_LIMITS } from './geometry/outline'
 
 /** Narrowest window or door, in cm: a host wall shorter than this cannot hold one. */
 export const MIN_OPENING_WIDTH = 20
@@ -49,8 +50,8 @@ const DoorSchema = z.object({
 })
 
 /**
- * A window or a door set in a wall. `host` is either a side of the room (`e0` top, `e1` right,
- * `e2` bottom, `e3` left) or the id of an interior full wall.
+ * A window or a door set in a wall. `host` is either a side of the room (`e0` for the first
+ * one of the outline, then clockwise) or the id of an interior full wall.
  * `position` is the distance from the start of the host wall to the center of the opening;
  * `sill` is the height from the floor to its bottom (0 for a French window or a door).
  */
@@ -84,10 +85,17 @@ export const OpeningDraftSchema = z
 
 export type OpeningDraft = z.input<typeof OpeningDraftSchema>
 
-/** Host ids of the four sides of the rectangular room, clockwise from the top. */
-export const ROOM_SIDES = ['e0', 'e1', 'e2', 'e3'] as const
-export type RoomSide = (typeof ROOM_SIDES)[number]
+/** Host id of a side of the room: its rank in the outline, from the corner it starts at. */
+export type RoomSide = `e${number}`
+
+export const roomSide = (k: number): RoomSide => `e${k}`
+
+/** Every id a room side can have, whatever the room: an interior wall never takes one. */
+const ROOM_SIDES: readonly string[] = Array.from({ length: OUTLINE_LIMITS.corners.max }, (_, k) => roomSide(k))
 
 export function isRoomSide(host: string): host is RoomSide {
-  return (ROOM_SIDES as readonly string[]).includes(host)
+  return ROOM_SIDES.includes(host)
 }
+
+/** Rank in the outline of a side of the room; -1 for the id of an interior wall. */
+export const sideIndex = (host: string): number => ROOM_SIDES.indexOf(host)

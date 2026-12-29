@@ -25,7 +25,7 @@ function raycastIfShown(this: Mesh, raycaster: Raycaster, hits: Intersection[]):
 
 interface SelectableSolidProps {
   /** What a click selects. */
-  kind: Selection['kind']
+  kind: Extract<Selection, { id: string }>['kind']
   id: string
   /** The body, in meters; the caller frees it. */
   geometry: BufferGeometry

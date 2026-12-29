@@ -3,16 +3,19 @@ import { Layer, Stage } from 'react-konva'
 import { isFreeSpot } from '@/domain/geometry/collision'
 import { furnitureBox } from '@/domain/geometry/furniture'
 import { boundingBox } from '@/domain/geometry/math'
+import { outlineBox, sideBody } from '@/domain/geometry/outline'
 import { doorSwing, hostSegment, openingOutline, openingProblem } from '@/domain/geometry/openings'
 import { wallBox } from '@/domain/geometry/walls'
 import type { OpeningDraft } from '@/domain/opening'
-import { roomSize } from '@/domain/room'
+import { addAndSelectCorner, removeCornerAndSelectSide } from '@/store/edit-corners'
 import { duplicateAndSelectOpening } from '@/store/duplicate-opening'
 import { useLayoutStore } from '@/store/layout-store'
 import { selectDoorways, selectHostSegments, selectInstances, selectIssues, selectModels, selectOpeningProblems, selectPlacementPreview, selectRoom, selectWallObstacles } from '@/store/selectors'
 import { OPENING_TOOL_TYPES, useUiStore } from '@/store/ui-store'
 import { useUnits } from '@/store/use-units'
 import { ClearanceLines } from './ClearanceLines'
+import { CornerHandles } from './CornerHandles'
+import { CornerToolbar } from './CornerToolbar'
 import { DropGhost } from './DropGhost'
 import { FurnitureShape } from './FurnitureShape'
 import { GridSizeSelect } from './GridSizeSelect'
@@ -21,7 +24,10 @@ import { MiniToolbar } from './MiniToolbar'
 import { OpeningOverlay } from './OpeningOverlay'
 import { OpeningShape } from './OpeningShape'
 import { OpeningToolbar } from './OpeningToolbar'
+import { OutlineDraft } from './OutlineDraft'
 import { RoomLayer } from './RoomLayer'
+import { SideShape } from './SideShape'
+import { SideToolbar } from './SideToolbar'
 import { usePlanColors } from './usePlanColors'
 import { usePlanInteractions } from './usePlanInteractions'
 import { useViewport } from './useViewport'
@@ -56,15 +62,16 @@ export function Plan2D() {
   const doorways = useLayoutStore(selectDoorways)
   const selection = useUiStore((s) => s.selection)
   const tool = useUiStore((s) => s.tool)
+  const outlineDraft = useUiStore((s) => s.outlineDraft)
   const units = useUnits()
   const gridSize = useUiStore((s) => s.gridSize)
   const fitRequest = useUiStore((s) => s.fitRequest)
   const catalogDrag = useUiStore((s) => s.catalogDrag)
   const dragged = useLayoutStore(selectPlacementPreview(catalogDrag?.source))
 
-  const { length, width } = roomSize(room)
-  const viewport = useViewport({ length, width }, fitRequest)
-  const { handlers, onLostPointerCapture, onPointerLeave, gesture, draftWall, ghostOpening, cursor } = usePlanInteractions(viewport)
+  const { outline } = room
+  const viewport = useViewport(outlineBox(outline), fitRequest)
+  const { handlers, onLostPointerCapture, onPointerLeave, gesture, draftWall, ghostOpening, outlineAim, cursor } = usePlanInteractions(viewport)
   const colors = usePlanColors()
   const { scale } = viewport.transform
   const fontSize = FONT_PX / scale
@@ -87,14 +94,22 @@ export function Plan2D() {
   const selectedOpeningBottom =
     selectedOpeningBox && Math.max(selectedOpeningBox.y2, openingLabel(selectedOpening, selectedSegment, OPENING_LABEL_OFFSET / scale, units).y)
   const ghostSegment = ghostOpening && hostSegment(room, ghostOpening.host)
+  const sideBodies = useMemo(() => outline.map((_, k) => sideBody(outline, k)), [outline])
+  const selectedSide = selection?.kind === 'side' ? selection.index : undefined
+  const selectedSideBody = selectedSide === undefined ? undefined : sideBodies[selectedSide]
+  const selectedSideBox = selectedSideBody && boundingBox(selectedSideBody)
+  // The selected wall is drawn over its neighbors.
+  const sideOrder = sideBodies.map((_, k) => k).toSorted((a, b) => Number(a === selectedSide) - Number(b === selectedSide))
+  const selectedCornerIndex = selection?.kind === 'corner' ? selection.index : undefined
+  const selectedCorner = selectedCornerIndex === undefined ? undefined : outline[selectedCornerIndex]
   const toolbarShown = gesture === null || gesture === 'pan'
   const dropTarget = catalogDrag?.target
   const ghost = useMemo(
     () =>
       dragged && dropTarget
-        ? { model: dragged, ...dropTarget, valid: isFreeSpot({ ...dropTarget, rotation: 0 }, dragged, { instances, models, room: { length, width }, obstacles, doorways }) }
+        ? { model: dragged, ...dropTarget, valid: isFreeSpot({ ...dropTarget, rotation: 0 }, dragged, { instances, models, outline, obstacles, doorways }) }
         : undefined,
-    [dragged, dropTarget, instances, models, length, width, obstacles, doorways],
+    [dragged, dropTarget, instances, models, outline, obstacles, doorways],
   )
   // The selected piece is drawn last, on top of the others.
   const ordered = selected ? [...instances.filter((i) => i !== selected), selected] : instances
@@ -120,8 +135,11 @@ export function Plan2D() {
           y={viewport.transform.y}
           {...handlers}
         >
-          <RoomLayer length={length} width={width} gridSize={gridSize} units={units} scale={scale} fontSize={fontSize} colors={colors} />
+          <RoomLayer outline={outline} selectedSide={selectedSide} hideLengths={tool === 'outline'} gridSize={gridSize} units={units} scale={scale} fontSize={fontSize} colors={colors} />
           <Layer>
+            {sideOrder.map((k) => (
+              <SideShape key={k} index={k} body={sideBodies[k]} selected={k === selectedSide} colors={colors} />
+            ))}
             {room.walls.map((wall) => (
               <WallShape key={wall.id} wall={wall} roomHeight={room.height} selected={wall === selectedWall} colors={colors} />
             ))}
@@ -168,9 +186,12 @@ export function Plan2D() {
                 colors={colors}
               />
             )}
+            {tool === 'select' && (selectedSide !== undefined || selectedCorner) && (
+              <CornerHandles outline={outline} selected={selectedCornerIndex} scale={scale} colors={colors} />
+            )}
           </Layer>
           <Layer listening={false}>
-            {selectedBox && <ClearanceLines box={selectedBox} room={{ length, width }} units={units} fontSize={fontSize} colors={colors} />}
+            {selectedBox && <ClearanceLines box={selectedBox} outline={outline} units={units} fontSize={fontSize} colors={colors} />}
             {draftWall && <WallOverlay wall={draftWall} handles={[]} units={units} scale={scale} fontSize={fontSize} colors={colors} />}
             {ghostOpening && ghostSegment && (
               <>
@@ -184,6 +205,17 @@ export function Plan2D() {
                 />
                 <OpeningOverlay opening={ghostOpening} segment={ghostSegment} handles={false} units={units} scale={scale} fontSize={fontSize} colors={colors} />
               </>
+            )}
+            {tool === 'outline' && (
+              <OutlineDraft
+                corners={outlineDraft}
+                aim={outlineAim?.point ?? null}
+                closing={outlineAim?.closing ?? false}
+                units={units}
+                scale={scale}
+                fontSize={fontSize}
+                colors={colors}
+              />
             )}
             {ghost && <DropGhost {...ghost} scale={scale} colors={colors} />}
           </Layer>
@@ -223,6 +255,20 @@ export function Plan2D() {
           onReverse={selectedDoor && editOpening(selectedDoor.id, { swing: selectedDoor.swing === 'right' ? 'left' : 'right' })}
           onDuplicate={() => duplicateAndSelectOpening(selectedOpening.id)}
           onDelete={() => useLayoutStore.getState().deleteOpening(selectedOpening.id)}
+        />
+      )}
+      {selectedSide !== undefined && selectedSideBox && toolbarShown && (
+        <SideToolbar
+          anchor={viewport.toScreen({ x: (selectedSideBox.x1 + selectedSideBox.x2) / 2, y: selectedSideBox.y2 })}
+          bounds={viewport.size}
+          onAddCorner={() => addAndSelectCorner(selectedSide)}
+        />
+      )}
+      {selectedCorner && selectedCornerIndex !== undefined && toolbarShown && (
+        <CornerToolbar
+          anchor={viewport.toScreen({ x: selectedCorner[0], y: selectedCorner[1] })}
+          bounds={viewport.size}
+          onRemove={() => removeCornerAndSelectSide(selectedCornerIndex)}
         />
       )}
       <GridSizeSelect />

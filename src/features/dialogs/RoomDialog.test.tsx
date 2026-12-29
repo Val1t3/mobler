@@ -218,6 +218,15 @@ describe('photos still being read', () => {
 })
 
 describe('the start of a new room', () => {
+  it('creates the room, then lets the user draw its shape', async () => {
+    act(() => ui().openDialog({ type: 'room' }))
+    render(<AppDialogs />)
+    await click('Start from scratch')
+    await click('Draw the shape')
+    expect(roomSize(layout().scene.room)).toEqual({ length: 420, width: 360 })
+    expect(ui()).toMatchObject({ dialog: null, tool: 'outline' })
+  })
+
   it('goes back to the choice, and keeps the dimensions from one way to the other', async () => {
     act(() => ui().openDialog({ type: 'room' }))
     render(<AppDialogs />)

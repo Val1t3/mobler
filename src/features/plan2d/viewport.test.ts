@@ -11,7 +11,7 @@ import {
 } from './viewport'
 
 describe('viewport', () => {
-  const room = { length: 420, width: 360 }
+  const room = { x1: 0, y1: 0, x2: 420, y2: 360 }
 
   it('fits the room with a margin proportional to its size', () => {
     // 420 * 0.12 + 40 = 90.4 cm on each side.

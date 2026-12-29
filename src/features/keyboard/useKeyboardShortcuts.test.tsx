@@ -51,12 +51,50 @@ describe('useKeyboardShortcuts', () => {
     key(',')
     expect(instance(id)?.rotation).toBe(75)
     key('d', { ctrlKey: true })
-    const copy = useUiStore.getState().selection
-    expect(copy).toMatchObject({ kind: 'furniture' })
-    expect(copy?.id).not.toBe(id)
+    const selection = useUiStore.getState().selection
+    const copy = selection?.kind === 'furniture' ? selection.id : ''
+    expect(copy).not.toBe('')
+    expect(copy).not.toBe(id)
     key('Delete')
-    expect(instance(copy?.id ?? '')).toBeUndefined()
+    expect(instance(copy)).toBeUndefined()
     expect(useUiStore.getState().selection).toBeNull()
+  })
+
+  it('moves the selected side and corner of the room, and removes the corner', () => {
+    const outline = () => useLayoutStore.getState().scene.room.outline
+    const [, topRight] = outline()
+    useUiStore.getState().select({ kind: 'side', index: 1 })
+    key('ArrowRight', { shiftKey: true })
+    // Along the wall, or on a side: nothing.
+    key('ArrowUp')
+    key('Delete')
+    expect(outline()[1]).toEqual([topRight[0] + 10, topRight[1]])
+    useUiStore.getState().select({ kind: 'corner', index: 1 })
+    key('ArrowDown')
+    expect(outline()[1]).toEqual([topRight[0] + 10, topRight[1] + 1])
+    key('Delete')
+    expect(outline()).toHaveLength(3)
+    expect(useUiStore.getState().selection).toEqual({ kind: 'side', index: 0 })
+  })
+
+  it('moves a side by half inches without drifting', () => {
+    const { outline } = useLayoutStore.getState().scene.room
+    useUiStore.getState().setUnits('imperial')
+    useUiStore.getState().select({ kind: 'side', index: 3 })
+    for (let k = 0; k < 20; k++) key('ArrowLeft')
+    // 20 half inches to the left, from 0: 25.4 cm, and the right wall stays.
+    expect(useLayoutStore.getState().scene.room.outline).toEqual([[-25.4, 0], outline[1], outline[2], [-25.4, outline[3][1]]])
+  })
+
+  it('edits the outline being drawn', () => {
+    useUiStore.getState().setTool('outline')
+    for (const point of [[0, 0], [300, 0], [300, 200], [50, 200], [0, 200]] as const) useUiStore.getState().addOutlinePoint([...point])
+    key('Backspace')
+    key('z', { ctrlKey: true })
+    expect(useUiStore.getState().outlineDraft).toHaveLength(3)
+    key('Enter')
+    expect(useLayoutStore.getState().scene.room.outline).toEqual([[0, 0], [300, 0], [300, 200]])
+    expect(useUiStore.getState()).toMatchObject({ tool: 'select', outlineDraft: [] })
   })
 
   it('undoes and redoes, one key press at a time', () => {

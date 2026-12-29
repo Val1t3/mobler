@@ -1,9 +1,10 @@
 import { PerspectiveCamera, Vector3, type BufferGeometry } from 'three'
 import { corners } from '@/domain/geometry/furniture'
 import type { FurnitureModel } from '@/domain/furniture-model'
-import { OUTER_WALL_THICKNESS, rectangleOutline } from '@/domain/room'
+import { OUTER_WALL_THICKNESS } from '@/domain/geometry/outline'
+import { rectangleOutline } from '@/domain/room'
 import type { Wall } from '@/domain/wall'
-import { CAMERA_FOV, CAMERA_LIMITS, fitCamera, furnitureGeometry, hidesRoom, interiorWallGeometry, outerWallGeometry, outerWalls, panelGeometry, toScene, toSceneRotation } from './geometry'
+import { CAMERA_FOV, CAMERA_LIMITS, fitCamera, floorGeometry, furnitureGeometry, hidesRoom, interiorWallGeometry, outerWallGeometry, outerWalls, panelGeometry, toScene, toSceneRotation } from './geometry'
 
 type Shape = Pick<FurnitureModel, 'size' | 'shape' | 'seatDepth' | 'returnSide'>
 
@@ -96,12 +97,12 @@ describe('outer walls', () => {
     expect(walls.map((w) => w.normal.map((v) => v + 0))).toEqual([[0, -1], [1, 0], [0, 1], [-1, 0]])
   })
 
-  it('stand around the floor without overlapping, corners included', () => {
+  it('stand around the floor and join at the corners', () => {
     expect(walls.map((w) => bounds(outerWallGeometry(w, 250)))).toEqual([
       { x: [-t, 500 + t], y: [0, 250], z: [-t, 0] },
-      { x: [500, 500 + t], y: [0, 250], z: [0, 400] },
+      { x: [500, 500 + t], y: [0, 250], z: [-t, 400 + t] },
       { x: [-t, 500 + t], y: [0, 250], z: [400, 400 + t] },
-      { x: [-t, 0], y: [0, 250], z: [0, 400] },
+      { x: [-t, 0], y: [0, 250], z: [-t, 400 + t] },
     ])
   })
 
@@ -111,6 +112,31 @@ describe('outer walls', () => {
     expect(walls.filter((w) => hidesRoom(w.normal, view)).map((w) => w.id)).toEqual(['e1', 'e2'])
     // Seen from above, no wall hides the room.
     expect(walls.some((w) => hidesRoom(w.normal, { x: 0, z: 0 }))).toBe(false)
+  })
+})
+
+describe('a room of any shape', () => {
+  const outline: [number, number][] = [[0, 0], [200, 0], [200, 150], [400, 150], [400, 300], [100, 300], [0, 200]]
+
+  it('has a floor of its area, facing up at the level 0', () => {
+    const floor = floorGeometry(outline)
+    expect(bounds(floor)).toEqual({ x: [0, 400], y: [-4, 0], z: [0, 300] })
+    expect(volume(floor)).toBeCloseTo(8.5 * 0.04)
+  })
+
+  it('has walls that fill the space between its outline and the outside, without overlap', () => {
+    // The strip of the thickness of the walls: its perimeter, plus the miters of its corners.
+    const t = OUTER_WALL_THICKNESS
+    const total = outerWalls(outline).reduce((sum, w) => sum + volume(outerWallGeometry(w, 100)), 0)
+    const perimeter = outerWalls(outline).reduce((sum, { a, b, miters }) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]) + (miters.start + miters.end) / 2, 0)
+    expect(total).toBeCloseTo((perimeter * t) / 10000)
+  })
+
+  it('keeps the hole of a window next to a corner that points into the room', () => {
+    const wall = outerWalls(outline)[1]
+    const pierced = outerWallGeometry(wall, 250, [{ position: 99, width: 100, height: 120, sill: 90 }])
+    expect(volume(outerWallGeometry(wall, 250)) - volume(pierced)).toBeLessThan(0.99 * 1.19 * 0.12 + 0.02)
+    expect(bounds(pierced).z[1]).toBe(150)
   })
 })
 
@@ -126,7 +152,7 @@ describe('fitCamera', () => {
     [2000, 2000, 250, 0.65],
     [3000, 3000, 250, 1],
   ])('sees the whole floor and the uncut walls of a %d × %d cm room, %d cm high, in a view of aspect %d', (length, width, height, aspect) => {
-    const { position, target } = fitCamera({ length, width, height }, aspect)
+    const { position, target } = fitCamera({ outline: rectangleOutline(length, width), height }, aspect)
     const camera = new PerspectiveCamera(CAMERA_FOV, aspect, 0.05, 300)
     camera.position.copy(position)
     camera.lookAt(target)
@@ -143,7 +169,7 @@ describe('fitCamera', () => {
   })
 
   it('stays within the camera limits in the largest room', () => {
-    const { position, target } = fitCamera({ length: 3000, width: 3000, height: 250 }, 0.3)
+    const { position, target } = fitCamera({ outline: rectangleOutline(3000, 3000), height: 250 }, 0.3)
     expect(position.distanceTo(target)).toBeCloseTo(CAMERA_LIMITS.distance.max)
   })
 })
@@ -179,9 +205,9 @@ describe('windows and doors', () => {
   it('are cut out of an outer wall, whose bounds stay the same', () => {
     const t = OUTER_WALL_THICKNESS
     const pierced = outerWallGeometry(right, 250, [{ ...size, position: 100 }, { ...size, position: 200 }])
-    expect(bounds(pierced)).toEqual({ x: [500, 500 + t], y: [0, 250], z: [0, 400] })
-    expect(volume(outerWallGeometry(right, 250))).toBeCloseTo((4 * 2.5 * t) / 100)
-    expect(volume(pierced)).toBeCloseTo((4 * 2.5 * t) / 100 - 2 * holeVolume(t))
+    expect(bounds(pierced)).toEqual({ x: [500, 500 + t], y: [0, 250], z: [-t, 400 + t] })
+    expect(volume(outerWallGeometry(right, 250))).toBeCloseTo(((4 + t / 100) * 2.5 * t) / 100)
+    expect(volume(pierced)).toBeCloseTo(((4 + t / 100) * 2.5 * t) / 100 - 2 * holeVolume(t))
   })
 
   it('are cut out of a slanted interior wall', () => {
@@ -194,7 +220,7 @@ describe('windows and doors', () => {
 
   it('can go from the floor to the ceiling and from end to end', () => {
     const geometry = outerWallGeometry(right, 250, [{ position: 200, width: 400, height: 250, sill: 0 }])
-    expect(volume(geometry)).toBeCloseTo((4 * 2.5 - 3.99 * 2.49) * (OUTER_WALL_THICKNESS / 100))
+    expect(volume(geometry)).toBeCloseTo(((4 + OUTER_WALL_THICKNESS / 100) * 2.5 - 3.99 * 2.49) * (OUTER_WALL_THICKNESS / 100))
   })
 
   it('have a pane that fills the hole, in the middle of the wall', () => {
@@ -205,7 +231,7 @@ describe('windows and doors', () => {
   it('leave a hole down to the floor for a door, filled by a thicker leaf', () => {
     const { a, b } = right
     const door = { type: 'door', position: 100, width: 80, height: 204, sill: 0 } as const
-    expect(volume(outerWallGeometry(right, 250, [door]))).toBeCloseTo((4 * 2.5 - 0.79 * 2.03) * (OUTER_WALL_THICKNESS / 100))
+    expect(volume(outerWallGeometry(right, 250, [door]))).toBeCloseTo(((4 + OUTER_WALL_THICKNESS / 100) * 2.5 - 0.79 * 2.03) * (OUTER_WALL_THICKNESS / 100))
     expect(bounds(panelGeometry(door, { a, b, faces: [-12, 0] }))).toEqual({ x: [504, 508], y: [0.5, 203.5], z: [60.5, 139.5] })
   })
 })

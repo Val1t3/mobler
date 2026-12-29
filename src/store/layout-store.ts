@@ -7,11 +7,25 @@ import { defaultSeatDepth } from '@/domain/geometry/furniture'
 import { snapInstance } from '@/domain/geometry/snapping'
 import { clamp, distance, normalizeDegrees, round1, type Point } from '@/domain/geometry/math'
 import { createOpening, fitOpening, freePositionBeside, hostLength, resizeOpening, roundCenter, slideOpening, type OpeningEnd } from '@/domain/geometry/openings'
+import {
+  OUTLINE_LIMITS,
+  isRectangle,
+  outlineBox,
+  outlineProblem,
+  roomCenter,
+  withCorner,
+  withSideAngle,
+  withSideLength,
+  withSideMoved,
+  withoutCorner,
+  type Outline,
+} from '@/domain/geometry/outline'
+import { hostProblem, withCornerAdded, withCornerRemoved, withDrawnOutline, withOutline } from '@/domain/geometry/reshape'
 import { bulgeInRoom, drawWall, fitWallInRoom, isWallInRoom, moveWallTo, roomiestBulge, wallLength, withWallLength, withWallType } from '@/domain/geometry/walls'
 import { parseRooms, parseRoomsJson, readableRooms, withUniqueRoomIds } from '@/domain/import'
 import { PlacementDraftSchema, type Instance } from '@/domain/instance'
-import { MIN_OPENING_WIDTH, OpeningDraftSchema, type Opening, type OpeningType } from '@/domain/opening'
-import { RoomDraftSchema, rectangleOutline, roomSize, type Room } from '@/domain/room'
+import { MIN_OPENING_WIDTH, OpeningDraftSchema, roomSide, type Opening, type OpeningType } from '@/domain/opening'
+import { DrawnOutlineSchema, RoomDraftSchema, SideDraftSchema, roomSize, type Room } from '@/domain/room'
 import { currentLayoutOf, type Scene } from '@/domain/scene'
 import { WALL_LENGTH_MESSAGE, WALL_LIMITS, WallDraftSchema, type Wall, type WallType } from '@/domain/wall'
 import { createId } from '@/lib/ids'
@@ -92,8 +106,35 @@ export interface LayoutState {
   renameRoom: (id: string, name: unknown) => string | undefined
   /** Deletes a room for good; if it is the one shown, the last one shown before it takes its place. The only room stays. */
   deleteRoom: (id: string) => void
-  /** Changes the room's name or dimensions; interior walls, windows and doors are moved back inside it. Returns an error message if the input is invalid. */
+  /**
+   * Changes the room's name or dimensions; interior walls, windows and doors are moved back inside it.
+   * Only a rectangular room takes a length and a width. Returns an error message if the input is invalid.
+   */
   updateRoom: (input: unknown) => string | undefined
+  /**
+   * Moves a corner of the room to x, y (cm). Like every change of outline, it keeps the windows and doors
+   * where they are on the plan as much as it can, and the interior walls inside. Ignored if the walls would cross.
+   */
+  moveCorner: (corner: number, x: number, y: number) => void
+  /**
+   * Moves side `side` of the room by `offset` cm outwards; its neighbors keep their direction. Ignored if the walls
+   * would cross. During a gesture, the offset counts from where the side was when it began.
+   */
+  moveSide: (side: number, offset: number) => void
+  /**
+   * Sets the length of a side of the room, or its interior angle with the side before it, by moving the
+   * corner at its end. Returns an error message if the input is invalid.
+   */
+  updateSide: (side: number, input: unknown) => string | undefined
+  /** Splits a side of the room in two. Returns the rank of the new corner, or undefined if the side is too short or the room has too many. */
+  addCorner: (side: number) => number | undefined
+  /** Makes one side of the two that meet at a corner. Returns an error message if the room cannot do without it. */
+  removeCorner: (corner: number) => string | undefined
+  /**
+   * Gives the room the outline drawn on the plan, corner by corner, in either direction. The openings
+   * that are not near one of the new walls go away. Returns an error message if it cannot be the outline of a room.
+   */
+  drawOutline: (corners: unknown) => string | undefined
   /** Builds an interior wall from `a` to `b` (cm), kept inside the room. Returns its id, or undefined if it is too short or too long. */
   addWall: (type: WallType, a: Point, b: Point) => string | undefined
   /** Moves a whole wall so that it starts at x, y (cm), or as close as the room allows. */
@@ -160,13 +201,13 @@ const findInstance = (scene: Scene, id: string): Instance | undefined =>
 
 /** A new instance of `model`, at the given center or the center of the room, snapped if a grid is given. */
 function newInstance(room: Room, model: FurnitureModel, { x, y, grid }: PlaceOptions = {}): Instance {
-  const size = roomSize(room)
+  const middle = roomCenter(room.outline)
   const at = {
-    x: round1(x !== undefined && Number.isFinite(x) ? x : size.length / 2),
-    y: round1(y !== undefined && Number.isFinite(y) ? y : size.width / 2),
+    x: round1(x !== undefined && Number.isFinite(x) ? x : middle.x),
+    y: round1(y !== undefined && Number.isFinite(y) ? y : middle.y),
     rotation: 0,
   }
-  const center = grid ? snapInstance(at, model, size, grid) : at
+  const center = grid ? snapInstance(at, model, room.outline, grid) : at
   return { id: createId('i'), modelId: model.id, x: center.x, y: center.y, rotation: 0 }
 }
 
@@ -182,6 +223,8 @@ const templateModel = (index: number): FurnitureModel | undefined => {
   const template = TEMPLATES[index]
   return template && createModel(template)
 }
+
+const sameOutline = (a: Outline, b: Outline): boolean => a.length === b.length && a.every((p, k) => samePoint(p, b[k]))
 
 const findWall = (scene: Scene, id: string): Wall | undefined => scene.room.walls.find((w) => w.id === id)
 
@@ -274,6 +317,27 @@ export const useLayoutStore = create<LayoutState>()(
         commit({ ...scene, room: { ...scene.room, openings, walls: scene.room.walls.map((w) => (w === previous ? wall : w)) } })
       }
 
+      /**
+       * Gives the room the shape that `reshape` makes of it, unless it is invalid: returns why, as a message.
+       * During a gesture, it starts from the room as it was when it began, so that what a drag brought
+       * inside or made smaller comes back with the walls.
+       */
+      const commitShape = (reshape: (room: Room) => Room): string | undefined => {
+        const { scene, gestureStart } = get()
+        const room = reshape((gestureStart ?? scene).room)
+        const problem = hostProblem(room)
+        if (problem) return problem
+        if (!sameOutline(room.outline, scene.room.outline)) commit({ ...scene, room })
+        return undefined
+      }
+
+      /** Same as commitShape, from the new outline alone: the sides stay the same ones. */
+      const commitOutline = (change: (outline: Outline) => Outline): string | undefined => {
+        const { scene, gestureStart } = get()
+        const outline = change((gestureStart ?? scene).room.outline)
+        return outlineProblem(outline) ?? commitShape((room) => withOutline(room, outline))
+      }
+
       /** Applies `update` to a window or a door, given the length of its wall, if it exists and `update` changes it. */
       const changeOpening = (id: string, update: (opening: Opening, length: number) => Opening): void => {
         const { scene } = get()
@@ -318,7 +382,7 @@ export const useLayoutStore = create<LayoutState>()(
             const model = scene.models.find((m) => m.id === instance.modelId)
             if (!model) return undefined
             const moved = { ...instance, x: round1(x), y: round1(y) }
-            const center = grid ? snapInstance(moved, model, roomSize(scene.room), grid) : moved
+            const center = grid ? snapInstance(moved, model, scene.room.outline, grid) : moved
             return center.x === instance.x && center.y === instance.y ? undefined : { ...instance, ...center }
           })
         },
@@ -466,22 +530,64 @@ export const useLayoutStore = create<LayoutState>()(
           if (name === scene.room.name && length === current.length && width === current.width && height === scene.room.height) {
             return undefined
           }
-          const outline = rectangleOutline(length, width)
-          const walls = scene.room.walls.map((w) => fitWallInRoom(w, { length, width }))
-          // A shorter side or interior wall would leave its openings hanging outside it.
-          const openings = scene.room.openings.map((o) => {
-            const hostSize = hostLength({ outline, walls }, o.host)
-            return hostSize === undefined ? o : fitOpening(o, hostSize)
-          })
-          commit({ ...scene, room: { ...scene.room, name, outline, height, walls, openings } })
+          const resized = length !== current.length || width !== current.width
+          if (resized && !isRectangle(scene.room.outline)) return 'Only a rectangular room has a length and a width: change its walls one by one.'
+          const { x1, y1 } = outlineBox(scene.room.outline)
+          // The corners keep their order, so that each window stays on its side.
+          const outline = resized
+            ? scene.room.outline.map(([x, y]): Point => [x === x1 ? x1 : round1(x1 + length), y === y1 ? y1 : round1(y1 + width)])
+            : scene.room.outline
+          commit({ ...scene, room: withOutline({ ...scene.room, name, height }, outline) })
           return undefined
+        },
+
+        moveCorner: (corner, x, y) => {
+          if (!get().scene.room.outline[corner] || !Number.isFinite(x) || !Number.isFinite(y)) return
+          commitOutline((outline) => withCorner(outline, corner, [x, y]))
+        },
+
+        moveSide: (side, offset) => {
+          if (!get().scene.room.outline[side] || !Number.isFinite(offset)) return
+          commitOutline((outline) => withSideMoved(outline, side, offset))
+        },
+
+        updateSide: (side, input) => {
+          const draft = SideDraftSchema.safeParse(input)
+          if (!draft.success) return firstMessage(draft.error)
+          if (!get().scene.room.outline[side]) return 'This wall no longer exists.'
+          const { length, angle } = draft.data
+          return commitOutline((outline) => {
+            const sized = length === undefined ? outline : withSideLength(outline, side, length)
+            return angle === undefined ? sized : withSideAngle(sized, side, angle)
+          })
+        },
+
+        addCorner: (side) => {
+          const { room } = get().scene
+          const length = hostLength(room, roomSide(side))
+          if (length === undefined || length < 2 * OUTLINE_LIMITS.side.min || room.outline.length >= OUTLINE_LIMITS.corners.max) return undefined
+          return commitShape((current) => withCornerAdded(current, side)) === undefined ? side + 1 : undefined
+        },
+
+        removeCorner: (corner) => {
+          const { outline } = get().scene.room
+          if (!outline[corner]) return 'This corner no longer exists.'
+          if (outline.length <= OUTLINE_LIMITS.corners.min) return `A room has at least ${OUTLINE_LIMITS.corners.min} walls.`
+          return outlineProblem(withoutCorner(outline, corner)) ?? commitShape((room) => withCornerRemoved(room, corner))
+        },
+
+        drawOutline: (corners) => {
+          const drawn = DrawnOutlineSchema.safeParse(corners)
+          if (!drawn.success) return firstMessage(drawn.error)
+          return commitShape((room) => withDrawnOutline(room, drawn.data))
         },
 
         addWall: (type, a, b) => {
           const { scene } = get()
           const ends = { a: [round1(a[0]), round1(a[1])], b: [round1(b[0]), round1(b[1])] } satisfies Pick<Wall, 'a' | 'b'>
           if (!isWallLength(wallLength(ends))) return undefined
-          const wall = drawWall(type, ends.a, ends.b, { ...roomSize(scene.room), height: scene.room.height })
+          const wall = drawWall(type, ends.a, ends.b, scene.room)
+          if (!isWallInRoom(wall, scene.room.outline)) return undefined
           commit({ ...scene, room: { ...scene.room, walls: [...scene.room.walls, wall] } })
           return wall.id
         },
@@ -490,7 +596,8 @@ export const useLayoutStore = create<LayoutState>()(
           const { scene } = get()
           const wall = findWall(scene, id)
           if (!wall || !Number.isFinite(x) || !Number.isFinite(y)) return
-          commitWall(wall, fitWallInRoom(moveWallTo(wall, [x, y]), roomSize(scene.room)))
+          const moved = fitWallInRoom(moveWallTo(wall, [x, y]), scene.room.outline)
+          if (moved) commitWall(wall, moved)
         },
 
         updateWall: (id, input) => {
@@ -521,15 +628,15 @@ export const useLayoutStore = create<LayoutState>()(
           const before = gestureStart ? findWall(gestureStart, id) : undefined
           const kept = before?.type === 'curved' ? before.bulge : typed.bulge
           const edited = { ...typed, bulge: type === 'curved' ? round1(clamp(bulge ?? kept, -newLength, newLength)) : 0 }
-          const size = roomSize(room)
+          const { outline } = room
           // A bulge that was typed is refused below if it goes too far; the current one just follows the ends.
           const reshaped = parsed.data.a !== undefined || parsed.data.b !== undefined || length !== undefined
           let fitted = edited
-          if (bulge === undefined && type !== wall.type) fitted = { ...edited, bulge: roomiestBulge(edited, size) }
-          else if (bulge === undefined && reshaped) fitted = { ...edited, bulge: bulgeInRoom(edited, size) }
+          if (bulge === undefined && type !== wall.type) fitted = { ...edited, bulge: roomiestBulge(edited, outline) }
+          else if (bulge === undefined && reshaped) fitted = { ...edited, bulge: bulgeInRoom(edited, outline) }
           // A wall that only gets thicker against an outer wall moves away from it, and keeps its shape.
-          if (bulge === undefined && !reshaped) fitted = fitWallInRoom(fitted, size)
-          if (!isWallInRoom(fitted, size)) return 'The wall must stay inside the room.'
+          if (bulge === undefined && !reshaped) fitted = fitWallInRoom(fitted, outline) ?? fitted
+          if (!isWallInRoom(fitted, outline)) return 'The wall must stay inside the room.'
           commitWall(wall, fitted)
           return undefined
         },
@@ -538,7 +645,8 @@ export const useLayoutStore = create<LayoutState>()(
           const { scene } = get()
           const wall = findWall(scene, id)
           // A straight wall has no other side (and -0 is not a change).
-          if (wall && wall.bulge !== 0) commitWall(wall, fitWallInRoom({ ...wall, bulge: -wall.bulge }, roomSize(scene.room)))
+          const flipped = wall && wall.bulge !== 0 ? fitWallInRoom({ ...wall, bulge: -wall.bulge }, scene.room.outline) : undefined
+          if (wall && flipped) commitWall(wall, flipped)
         },
 
         duplicateWall: (id) => {
@@ -546,7 +654,7 @@ export const useLayoutStore = create<LayoutState>()(
           const wall = findWall(scene, id)
           if (!wall) return undefined
           const beside = (offset: number) =>
-            fitWallInRoom(moveWallTo(wall, [wall.a[0] + offset, wall.a[1] + offset]), roomSize(scene.room))
+            fitWallInRoom(moveWallTo(wall, [wall.a[0] + offset, wall.a[1] + offset]), scene.room.outline) ?? wall
           const shift = (copy: Wall) => distance(copy.a, wall.a)
           const [after, before] = [beside(DUPLICATE_OFFSET), beside(-DUPLICATE_OFFSET)]
           // Near the bottom right corner there is more room on the other side.

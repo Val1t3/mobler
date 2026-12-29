@@ -1,4 +1,4 @@
-import { DoorOpen, Grid2x2, MousePointer2, RectangleVertical, Spline, SquareSplitVertical, type LucideIcon } from 'lucide-react'
+import { DoorOpen, Grid2x2, MousePointer2, Pentagon, RectangleVertical, Spline, SquareSplitVertical, type LucideIcon } from 'lucide-react'
 import { WithTooltip } from '@/components/WithTooltip'
 import { cn } from '@/lib/utils'
 import { useUiStore, type Tool } from '@/store/ui-store'
@@ -6,6 +6,7 @@ import { useUiStore, type Tool } from '@/store/ui-store'
 /** The tools of the plan. */
 const TOOL_BUTTONS: readonly { id: Tool; label: string; tooltip: string; icon: LucideIcon }[] = [
   { id: 'select', label: 'Select', tooltip: 'Select and move (Escape)', icon: MousePointer2 },
+  { id: 'outline', label: 'Room shape', tooltip: 'Draw the walls around the room, corner by corner', icon: Pentagon },
   { id: 'wall', label: 'Wall', tooltip: 'Draw a full-height wall', icon: RectangleVertical },
   { id: 'half-wall', label: 'Half wall', tooltip: 'Draw a half wall (counter, open kitchen)', icon: SquareSplitVertical },
   { id: 'curved-wall', label: 'Curved', tooltip: 'Draw a curved wall', icon: Spline },
@@ -13,7 +14,7 @@ const TOOL_BUTTONS: readonly { id: Tool; label: string; tooltip: string; icon: L
   { id: 'door', label: 'Door', tooltip: 'Place a door in a wall', icon: DoorOpen },
 ]
 
-/** What a press on the plan does: select and move, draw a wall, or place a window or a door. */
+/** What a press on the plan does: select and move, draw the room or a wall, or place a window or a door. */
 export function ToolBar() {
   const tool = useUiStore((s) => s.tool)
   const setTool = useUiStore((s) => s.setTool)

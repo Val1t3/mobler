@@ -1,3 +1,4 @@
+import { rectangleOutline } from '../room'
 import type { Wall } from '../wall'
 import { anyOverlap } from './collision'
 import { distance, type Point } from './math'
@@ -130,7 +131,7 @@ describe('building and editing', () => {
 })
 
 describe('staying in the room', () => {
-  const room = { length: 423, width: 300, height: 250 }
+  const room = rectangleOutline(423, 300)
 
   it('accepts a wall up to the outer walls, slanted or along them', () => {
     expect(isWallInRoom({ ...straight, a: [0, 100], b: [423, 100] }, room)).toBe(true)
@@ -156,11 +157,12 @@ describe('staying in the room', () => {
     ['curved', { type: 'curved', a: [0, 100], b: [900, 100], bulge: 900 }],
     ['thick', { a: [-100, 0], b: [900, 0], thickness: 60 }],
   ])('makes a wall smaller when it is too big for the room: %s', (_, wall) => {
-    const fitted = fitWallInRoom({ ...straight, ...wall }, room)
+    const fitted = fitWallInRoom({ ...straight, ...wall }, room) ?? straight
+    expect(fitted).not.toBe(straight)
     expect(isWallInRoom(fitted, room)).toBe(true)
     expect(wallLength(fitted)).toBeGreaterThan(100)
     // Fitting again changes nothing, so a saved scene loads as it was.
-    expect(isWallInRoom(fitWallInRoom(fitted, room), room)).toBe(true)
+    expect(fitWallInRoom(fitted, room)).toBe(fitted)
   })
 
   it('flattens an arc that would leave the room, on the same side', () => {
@@ -170,8 +172,8 @@ describe('staying in the room', () => {
   })
 
   it('draws a curved wall along an outer wall with its arc towards the room', () => {
-    expect(drawWall('curved', [100, 300], [300, 300], room).bulge).toBe(-50)
-    expect(drawWall('curved', [100, 100], [300, 100], room).bulge).toBe(50)
+    expect(drawWall('curved', [100, 300], [300, 300], { outline: room, height: 250 }).bulge).toBe(-50)
+    expect(drawWall('curved', [100, 100], [300, 100], { outline: room, height: 250 }).bulge).toBe(50)
   })
 
   it('stops a point at the outer walls, keeping its angle from the origin if there is one', () => {

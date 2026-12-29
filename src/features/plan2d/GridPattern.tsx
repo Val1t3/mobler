@@ -1,11 +1,11 @@
 import type { Context } from 'konva/lib/Context'
 import { Shape } from 'react-konva'
+import type { Box } from '@/domain/geometry/math'
 import { CM_PER_INCH, type Units } from '@/lib/units'
 
 interface GridPatternProps {
-  /** Area covered by the grid, from 0,0, in cm. */
-  length: number
-  width: number
+  /** Area covered by the grid, in cm; its lines go through 0,0. */
+  box: Box
   /** Size of a square, in cm. */
   gridSize: number
   units: Units
@@ -20,26 +20,27 @@ const MIN_SQUARE_PX = 4
 /** Spacing of the major lines, in cm: a meter, or 4 feet, a multiple of every grid size in inches. */
 const MAJOR_STEPS: Readonly<Record<Units, number>> = { metric: 100, imperial: 48 * CM_PER_INCH }
 
-function strokeLines(ctx: Context, length: number, width: number, step: number) {
+function strokeLines(ctx: Context, { x1, y1, x2, y2 }: Box, step: number) {
+  const first = (start: number) => (Math.floor(start / step) + 1) * step
   ctx.beginPath()
-  for (let x = step; x < length; x += step) {
-    ctx.moveTo(x, 0)
-    ctx.lineTo(x, width)
+  for (let x = first(x1); x < x2; x += step) {
+    ctx.moveTo(x, y1)
+    ctx.lineTo(x, y2)
   }
-  for (let y = step; y < width; y += step) {
-    ctx.moveTo(0, y)
-    ctx.lineTo(length, y)
+  for (let y = first(y1); y < y2; y += step) {
+    ctx.moveTo(x1, y)
+    ctx.lineTo(x2, y)
   }
 }
 
 /** The floor grid: a line every `gridSize` cm, and a darker one every meter or 4 feet. */
-export function GridPattern({ length, width, gridSize, units, scale, color, majorColor }: GridPatternProps) {
+export function GridPattern({ box, gridSize, units, scale, color, majorColor }: GridPatternProps) {
   return (
     <>
       {gridSize * scale >= MIN_SQUARE_PX && (
         <Shape
           sceneFunc={(ctx, shape) => {
-            strokeLines(ctx, length, width, gridSize)
+            strokeLines(ctx, box, gridSize)
             ctx.strokeShape(shape)
           }}
           stroke={color}
@@ -50,7 +51,7 @@ export function GridPattern({ length, width, gridSize, units, scale, color, majo
       )}
       <Shape
         sceneFunc={(ctx, shape) => {
-          strokeLines(ctx, length, width, MAJOR_STEPS[units])
+          strokeLines(ctx, box, MAJOR_STEPS[units])
           ctx.strokeShape(shape)
         }}
         stroke={majorColor}

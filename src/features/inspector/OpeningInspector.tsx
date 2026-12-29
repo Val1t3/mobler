@@ -2,19 +2,17 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { round1 } from '@/domain/geometry/math'
 import type { OpeningProblem } from '@/domain/geometry/openings'
-import { OPENING_LIMITS, isRoomSide, type OpeningDraft, type OpeningType, type RoomSide } from '@/domain/opening'
+import { OPENING_LIMITS, isRoomSide, sideIndex, type OpeningDraft, type OpeningType } from '@/domain/opening'
 import { LENGTH_NOTES, UNIT_LABELS, formatMessage, formatSize } from '@/lib/units'
 import { duplicateAndSelectOpening } from '@/store/duplicate-opening'
 import { useLayoutStore } from '@/store/layout-store'
-import { selectOpening, selectOpeningProblems } from '@/store/selectors'
+import { selectOpening, selectOpeningProblems, selectRoom } from '@/store/selectors'
 import { useUnits } from '@/store/use-units'
 import { DoorFields } from './DoorFields'
 import { LengthField } from './LengthField'
 import { ACTION_CLASS, DESTRUCTIVE_ACTION_CLASS, NOTE_CLASS, WARNING_CLASS } from './inspector-styles'
 import { InspectorMessage } from './InspectorMessage'
-
-/** The sides of the room, as they appear on the plan. */
-const SIDE_NAMES: Record<RoomSide, string> = { e0: 'the top wall', e1: 'the right wall', e2: 'the bottom wall', e3: 'the left wall' }
+import { sideName } from './side-name'
 
 const TITLES: Record<OpeningType, string> = { window: 'Window', door: 'Door' }
 
@@ -33,6 +31,7 @@ const PROBLEMS: Record<OpeningType, Record<OpeningProblem, string>> = {
 export function OpeningInspector({ openingId }: { openingId: string }) {
   const opening = useLayoutStore(selectOpening(openingId))
   const problem = useLayoutStore((s) => selectOpeningProblems(s).get(openingId))
+  const outline = useLayoutStore((s) => selectRoom(s).outline)
   const units = useUnits()
   const unit = UNIT_LABELS[units]
   const [error, setError] = useState<string>()
@@ -46,7 +45,7 @@ export function OpeningInspector({ openingId }: { openingId: string }) {
     <>
       <h2 className="mb-0.5 text-[25px] leading-tight">{TITLES[type]}</h2>
       <p className="m-0 text-sm text-muted-foreground">
-        In {isRoomSide(opening.host) ? SIDE_NAMES[opening.host] : 'an interior wall'} · {formatSize([opening.width, opening.height], units)}
+        In {isRoomSide(opening.host) ? sideName(outline, sideIndex(opening.host)) : 'an interior wall'} · {formatSize([opening.width, opening.height], units)}
       </p>
       <div role="group" aria-label={`${TITLES[type]} actions`} className="my-3 flex flex-wrap gap-1.5">
         <Button variant="secondary" className={ACTION_CLASS} onClick={() => duplicateAndSelectOpening(opening.id)}>

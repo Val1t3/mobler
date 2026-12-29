@@ -1,4 +1,5 @@
 import { CanvasTexture, Color, RepeatWrapping, SRGBColorSpace } from 'three'
+import { CM } from './geometry'
 import type { SceneColors } from './useSceneColors'
 
 const TILE_PX = 256
@@ -19,11 +20,8 @@ const SHADES = [
   [0.75, 0],
 ] as const
 
-/** Parquet floor for a room of `length` × `width` cm: a tile of staggered planks, repeated. */
-export function parquetTexture(
-  { length, width }: { length: number; width: number },
-  colors: Pick<SceneColors, 'parquetJoint' | 'parquetLight' | 'parquetDark'>,
-): CanvasTexture {
+/** Parquet floor: a tile of staggered planks, repeated over a surface whose texture coordinates are in meters (see floorGeometry). */
+export function parquetTexture(colors: Pick<SceneColors, 'parquetJoint' | 'parquetLight' | 'parquetDark'>): CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = TILE_PX
   const ctx = canvas.getContext('2d')
@@ -44,7 +42,7 @@ export function parquetTexture(
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
   texture.wrapS = texture.wrapT = RepeatWrapping
-  texture.repeat.set(length / TILE_CM, width / TILE_CM)
+  texture.repeat.set(1 / (TILE_CM * CM), 1 / (TILE_CM * CM))
   texture.anisotropy = 8
   return texture
 }

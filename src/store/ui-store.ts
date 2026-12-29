@@ -2,17 +2,19 @@ import { z } from 'zod'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { CATEGORY_IDS, type Category } from '@/domain/furniture-model'
+import type { Point } from '@/domain/geometry/math'
 import type { OpeningType } from '@/domain/opening'
 import type { WallType } from '@/domain/wall'
-import { CM_PER_INCH, UNITS, type Units } from '@/lib/units'
+import { pluralize } from '@/lib/format'
+import { CM_PER_INCH, UNITS, formatMessage, type Units } from '@/lib/units'
 import { useLayoutStore, type PlacementSource } from './layout-store'
 import { selectionExists } from './selectors'
 
 /** localStorage key of the saved interface preferences (units, grid size, collapsed panels). */
 export const UI_STORAGE_KEY = 'mobler-ui-v1'
 
-/** Plan tools: select and move, draw a full / half / curved wall, place a window or a door. */
-export const TOOLS = ['select', 'wall', 'half-wall', 'curved-wall', 'window', 'door'] as const
+/** Plan tools: select and move, draw the outline of the room, draw a full / half / curved wall, place a window or a door. */
+export const TOOLS = ['select', 'outline', 'wall', 'half-wall', 'curved-wall', 'window', 'door'] as const
 export type Tool = (typeof TOOLS)[number]
 
 /** The type of wall each drawing tool builds; the other tools draw no wall. */
@@ -55,11 +57,11 @@ export type CatalogTab = (typeof CATALOG_TABS)[number]
 export const PANELS = ['inspector', 'catalog'] as const
 export type Panel = (typeof PANELS)[number]
 
-/** What is selected on the plan: a piece of furniture (instance id), an interior wall, or a window or door (`opening`). */
-export interface Selection {
-  kind: 'furniture' | 'wall' | 'opening'
-  id: string
-}
+/**
+ * What is selected on the plan: a piece of furniture (instance id), an interior wall, a window or
+ * door (`opening`), or a side or a corner of the room, by its rank in the outline.
+ */
+export type Selection = { kind: 'furniture' | 'wall' | 'opening'; id: string } | { kind: 'side' | 'corner'; index: number }
 
 /**
  * A piece of furniture dragged from the catalog tray onto the plan. It crosses two features,
@@ -121,6 +123,8 @@ interface UiState {
   collapsedPanels: Readonly<Record<Panel, boolean>>
   /** The catalog drag in progress, if any. */
   catalogDrag: CatalogDrag | null
+  /** The corners placed so far with the `outline` tool, in cm; empty when nothing is being drawn. The keyboard edits it too. */
+  outlineDraft: readonly Point[]
   /** Bumped by "Recenter", and when another room is shown: the plan and the 3D view fit the room again when it changes. */
   fitRequest: number
   dialog: DialogRequest | null
@@ -142,6 +146,11 @@ interface UiState {
   showAllCategories: () => void
   togglePanel: (panel: Panel) => void
   requestFit: () => void
+  /** Ignored unless the `outline` tool is active. */
+  addOutlinePoint: (point: Point) => void
+  removeOutlinePoint: () => void
+  /** Gives the room the outline drawn and goes back to the select tool; an outline that is not valid stays, with a message. */
+  closeOutline: () => void
   startCatalogDrag: (source: PlacementSource) => void
   /** Ignored when no catalog drag is in progress. */
   setCatalogDropTarget: (target: { x: number; y: number } | null) => void
@@ -156,7 +165,7 @@ interface UiState {
 
 export const useUiStore = create<UiState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       selection: null,
       tool: 'select',
       viewMode: defaultViewMode(window.innerWidth),
@@ -167,13 +176,14 @@ export const useUiStore = create<UiState>()(
       catalogCategories: [],
       collapsedPanels: { inspector: false, catalog: false },
       catalogDrag: null,
+      outlineDraft: [],
       fitRequest: 0,
       dialog: null,
       flash: null,
 
       select: (selection) => set({ selection }),
-      setTool: (tool) => set((s) => ({ tool, viewMode: tool !== 'select' && s.viewMode === '3d' ? 'both' : s.viewMode })),
-      setViewMode: (viewMode) => set((s) => ({ viewMode, tool: viewMode === '3d' ? 'select' : s.tool })),
+      setTool: (tool) => set((s) => ({ tool, outlineDraft: [], viewMode: tool !== 'select' && s.viewMode === '3d' ? 'both' : s.viewMode })),
+      setViewMode: (viewMode) => set(() => (viewMode === '3d' ? { viewMode, tool: 'select', outlineDraft: [] } : { viewMode })),
       setUnits: (units) => set((s) => (units === s.units ? s : { units, gridSize: closestGridSize(s.gridSize, units) })),
       setGridSize: (gridSize) => set((s) => (GRID_SIZES[s.units].includes(gridSize) ? { gridSize } : s)),
       setCatalogTab: (catalogTab) => set({ catalogTab }),
@@ -188,6 +198,22 @@ export const useUiStore = create<UiState>()(
       showAllCategories: () => set({ catalogCategories: [] }),
       togglePanel: (panel) => set((s) => ({ collapsedPanels: { ...s.collapsedPanels, [panel]: !s.collapsedPanels[panel] } })),
       requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
+      addOutlinePoint: (point) => set((s) => (s.tool === 'outline' ? { outlineDraft: [...s.outlineDraft, point] } : s)),
+      removeOutlinePoint: () => set((s) => ({ outlineDraft: s.outlineDraft.slice(0, -1) })),
+      closeOutline: () => {
+        const before = useLayoutStore.getState().scene.room
+        const error = useLayoutStore.getState().drawOutline(get().outlineDraft)
+        if (error) return get().showFlash(formatMessage(error, get().units))
+        const after = useLayoutStore.getState().scene.room
+        const openings = before.openings.length - after.openings.length
+        const walls = before.walls.length - after.walls.length
+        const lost = [
+          openings > 0 && pluralize(openings, 'window or door', 'windows and doors'),
+          walls > 0 && pluralize(walls, 'interior wall', 'interior walls'),
+        ].filter((text) => text !== false)
+        set((s) => ({ tool: 'select', outlineDraft: [], selection: null, fitRequest: s.fitRequest + 1 }))
+        if (lost.length > 0) get().showFlash(`${lost.join(' and ')} removed: no place left in the new shape.`)
+      },
       startCatalogDrag: (source) => set({ catalogDrag: { source, target: null } }),
       setCatalogDropTarget: (target) =>
         set((s) => {
@@ -220,8 +246,11 @@ export const useUiStore = create<UiState>()(
 useLayoutStore.subscribe(({ scene }, previous) => {
   // Another room is shown: fit the views to it. Two copies of a room hold the same ids, so the
   // selection is dropped even if its item seems to exist.
-  if (scene.room.id !== previous.scene.room.id) useUiStore.setState((s) => ({ selection: null, fitRequest: s.fitRequest + 1 }))
+  if (scene.room.id !== previous.scene.room.id) useUiStore.setState((s) => ({ selection: null, outlineDraft: [], fitRequest: s.fitRequest + 1 }))
   const { selection, dialog } = useUiStore.getState()
-  if (selection && !selectionExists(scene, selection)) useUiStore.setState({ selection: null })
+  // Sides and corners are known by their rank: once one is added or removed, it may stand for another one.
+  const isRank = selection?.kind === 'side' || selection?.kind === 'corner'
+  const renumbered = isRank && scene.room.outline.length !== previous.scene.room.outline.length
+  if (selection && (renumbered || !selectionExists(scene, selection))) useUiStore.setState({ selection: null })
   if (dialog?.type === 'edit-furniture' && !scene.models.some((m) => m.id === dialog.modelId)) useUiStore.setState({ dialog: null })
 })

@@ -189,9 +189,38 @@ describe('parseScene repairs the room outline and the windows', () => {
     return result.scene
   }
 
-  it('rebuilds a rectangle from 0,0 out of an offset or non-rectangular outline', () => {
-    expect(parse(input([[100, 100], [500, 100], [500, 400], [100, 400]])).room.outline).toEqual(rectangleOutline(500, 400))
-    expect(parse(input([[0, 0], [300, 0], [150, 200]])).room.outline).toEqual(rectangleOutline(300, 200))
+  it('keeps an outline of any shape', () => {
+    for (const outline of [[[100, 0], [500, 0], [500, 400], [100, 400]], [[0, 0], [300, 0], [150, 200]]]) {
+      expect(parse(input(outline)).room.outline).toEqual(outline)
+    }
+  })
+
+  it('rebuilds a rectangle from 0,0 out of an outline that crosses itself', () => {
+    expect(parse(input([[0, 0], [300, 200], [300, 0], [0, 200]])).room.outline).toEqual(rectangleOutline(300, 200))
+  })
+
+  it('turns a counterclockwise outline around, its openings staying in place', () => {
+    const { room } = parse(
+      input([[0, 0], [0, 300], [400, 300], [400, 0]], [
+        { id: 'left', host: 'e0', position: 100 },
+        { id: 'top', type: 'door', host: 'e3', position: 100, hinge: 'start' },
+      ]),
+    )
+    expect(room.outline).toEqual([[400, 0], [400, 300], [0, 300], [0, 0]])
+    // From 0,300 up to 0,0, then from 0,0 to 400,0.
+    expect(room.openings).toMatchObject([{ host: 'e2', position: 200 }, { host: 'e3', position: 300, hinge: 'end' }])
+  })
+
+  it('drops the repeated corners, the openings keeping their side', () => {
+    const { room } = parse(
+      input([[0, 0], [400, 0], [400, 0], [400, 300], [0, 300], [0, 0]], [
+        { id: 'top', host: 'e0', position: 100 },
+        { id: 'right', host: 'e2', position: 100 },
+        { id: 'w', host: 'w1', position: 5 },
+      ]),
+    )
+    expect(room.outline).toEqual([[400, 0], [400, 300], [0, 300], [0, 0]])
+    expect(room.openings).toMatchObject([{ id: 'top', host: 'e3' }, { id: 'right', host: 'e0' }])
   })
 
   it('clamps the sides of the room to ROOM_LIMITS', () => {
