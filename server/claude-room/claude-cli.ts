@@ -2,6 +2,7 @@ import { spawn as nodeSpawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { z } from 'zod'
 import type { Photo } from '@/domain/photo-room'
+import { isInDocker } from './docker'
 
 /** Longest wait for an answer: under the 5 minutes after which some browsers give up, so that the user gets the reason. */
 export const TIMEOUT_MS = 4.5 * 60 * 1000
@@ -56,7 +57,11 @@ const parseLine = (line: string): z.infer<typeof EventSchema> | undefined => {
 /** Explains a failure of the CLI, from the kind of error it gives and its text. */
 function failure(kind: string | undefined, text: string): ClaudeError {
   if (kind === 'authentication_failed' || /not logged in|\/login/i.test(text)) {
-    return new ClaudeError('Claude is not signed in on this computer. Run `claude auth login` in a terminal, then try again.')
+    return new ClaudeError(
+      isInDocker()
+        ? 'Claude is not signed in for Docker. Run `docker compose run --rm mobler claude auth login` in the folder of mobler, then try again.'
+        : 'Claude is not signed in on this computer. Run `claude auth login` in a terminal, then try again.',
+    )
   }
   if (kind === 'rate_limit' || /(usage|session|weekly) limit|hit your limit/i.test(text)) {
     return new ClaudeError(`Your Claude plan has reached its usage limit. Try again later.${text ? ` (${text.slice(0, 200)})` : ''}`)

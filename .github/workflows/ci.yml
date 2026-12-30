@@ -71,6 +71,36 @@ jobs:
           path: dist/
           retention-days: 7
 
+  # Stage 2: the Docker image must build and serve the app, with a relay that takes the calls of its own
+  # page only. The empty request is refused before it reaches Claude.
+  docker:
+    name: Docker
+    needs: [unit, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile dev build
+      - name: Check both servers
+        run: |
+          url=http://localhost:5173
+          expect() {
+            status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $2" -d '{}' "$url/api/room-from-photos/analyze")
+            if [ "$status" != "$1" ]; then
+              echo "::error::$service: the relay answered $status to $2 instead of $1."
+              docker compose logs "$service"
+              exit 1
+            fi
+          }
+          for service in mobler dev; do
+            docker compose up -d --wait --wait-timeout 120 "$service"
+            curl -fsS -o /dev/null "$url"
+            expect 400 "$url"
+            expect 403 https://example.com
+            docker compose exec -T "$service" claude --version
+            docker compose --profile dev down
+          done
+
   # Stage 3: code review by the Claude agent (pull requests only).
   #
   # Claude Code runs as the project's code-reviewer agent
@@ -87,7 +117,7 @@ jobs:
   # versions on main.
   review:
     name: Claude code review
-    needs: [build]
+    needs: [build, docker]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30

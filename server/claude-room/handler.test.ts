@@ -13,17 +13,26 @@ const generated = { furniture: [], windows: [], doors: [], walls: [] }
 const ask = vi.fn<(request: ClaudeRequest<unknown>) => Promise<unknown>>()
 let server: Server
 let port: number
+/** Where the calls seem to come from, when it is not this computer. */
+let remoteAddress: string | undefined
 
 beforeEach(async () => {
+  remoteAddress = undefined
   ask.mockReset()
   // The fake answers whatever the schema is; the real one is typed by it.
   const handler = createHandler(ask as Parameters<typeof createHandler>[0])
-  server = createServer((req, res) => void handler(req, res))
+  server = createServer((req, res) => {
+    if (remoteAddress) Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress })
+    void handler(req, res)
+  })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   port = (server.address() as AddressInfo).port
 })
 
-afterEach(() => void server.close())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  server.close()
+})
 
 interface Call {
   path?: string
@@ -124,6 +133,22 @@ describe('the relay', () => {
     const answer = await call(options)
     expect(answer).toEqual({ status, body: { error: expect.any(String) } })
     expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('refuses another computer', async () => {
+    remoteAddress = '172.18.0.1'
+    expect((await call()).status).toBe(403)
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('takes the calls that come through the port of Docker, from its own page only', async () => {
+    vi.stubEnv('MOBLER_DOCKER', '1')
+    remoteAddress = '172.18.0.1'
+    ask.mockResolvedValue(analysis)
+    expect((await call()).status).toBe(200)
+    expect((await call({ headers: { Origin: 'https://example.com' } })).status).toBe(403)
+    expect((await call({ headers: { Host: 'evil.test', Origin: 'http://evil.test' } })).status).toBe(403)
+    expect(ask).toHaveBeenCalledTimes(1)
   })
 
   it('gives the reason of a failure', async () => {

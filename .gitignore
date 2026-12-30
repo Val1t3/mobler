@@ -31,6 +31,7 @@ blob-report
 playwright/.cache
 
 # Local tooling
+.env
 .claude/worktrees/
 .playwright-mcp/
 .claude/settings.local.json
