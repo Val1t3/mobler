@@ -1,3 +1,4 @@
+import type { Photo } from '@/domain/photo-room'
 import { createId } from '@/lib/ids'
 
 /** Longest side of the photos sent to Claude, in pixels: beyond that, it sees no more detail. */
@@ -21,8 +22,8 @@ export function reducedSize(width: number, height: number, max = MAX_PHOTO_SIDE)
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
-/** The content of a prepared photo, in base64. */
-export const photoData = ({ url }: PreparedPhoto): string => url.slice(JPEG_PREFIX.length)
+/** A prepared photo as the relay expects it: its content, in base64. */
+export const toRequestPhoto = ({ url }: PreparedPhoto): Photo => ({ mediaType: 'image/jpeg', data: url.slice(JPEG_PREFIX.length) })
 
 /**
  * Reduces a photo and converts it to JPEG. Drawing it again also leaves its metadata out,

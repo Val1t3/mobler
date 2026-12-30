@@ -5,7 +5,7 @@ import { RELAY_PATH } from '../../src/lib/relay-path.ts'
 type Handler = ReturnType<typeof import('./handler').createHandler>
 
 /**
- * Lets the page ask Claude to build a room from photos, through the Claude CLI of the user. Local
+ * Lets the page ask Claude to build a room or a piece of furniture from photos, through the Claude CLI of the user. Local
  * servers only (`vite` and `vite preview`).
  * The relay is loaded on the first request and by Vite itself, not with the config: it shares the
  * schemas of src/domain, whose `@/` imports only resolve that way.

@@ -32,7 +32,7 @@ import { WALL_LENGTH_MESSAGE, WALL_LIMITS, WallDraftSchema, type Wall, type Wall
 import { createId } from '@/lib/ids'
 import { lengthRangeTag, maxLengthTag, minLengthTag } from '@/lib/length-tags'
 import { emptyHistory, record, redo, undo, type History } from './history'
-import { stepBack, usesModel, withChanges, withCurrentModels, withoutModel, type ModelChange, type SceneStep } from './scene-step'
+import { asMade, stepBack, usesModel, withChanges, withoutModel, type ModelChange, type SceneStep } from './scene-step'
 
 /** localStorage key of the saved rooms and their catalog. Bump the suffix if the saved format ever changes incompatibly. */
 export const SCENE_STORAGE_KEY = 'mobler-scene-v3'
@@ -306,11 +306,11 @@ export const useLayoutStore = create<LayoutState>()(
       /** Goes one step back or forward. A model that another room uses stays in the catalog. */
       const step = (move: typeof undo<SceneStep>): void => {
         const { history, scene, models, otherRooms, gestureStart } = get()
-        const moved = gestureStart ? undefined : move(history, ({ changes }) => stepBack(scene, withCurrentModels(changes, models)))
-        if (!moved) return
-        const { present } = moved
         const isUsed = (modelId: string) => otherRooms.some((room) => usesModel(room, modelId))
-        set({ scene: present.scene, models: withChanges(models, present.changes, isUsed), history: moved.history })
+        const after = (changes: readonly ModelChange[]) => withChanges(models, changes, isUsed)
+        const moved = gestureStart ? undefined : move(history, ({ changes }) => stepBack(scene, asMade(changes, models, after(changes))))
+        if (!moved) return
+        set({ scene: moved.present.scene, models: after(moved.present.changes), history: moved.history })
       }
 
       const findModel = (id: string): FurnitureModel | undefined => get().models.find((m) => m.id === id)
@@ -480,7 +480,7 @@ export const useLayoutStore = create<LayoutState>()(
             merged.seatDepth = Math.min(model.seatDepth, defaultSeatDepth(Array.isArray(merged.size) ? merged.size : model.size))
           }
           const picksShape = SHAPE_FIELDS.some((key) => key in input)
-          if (model.look && !picksShape && model.shape === 'angle' && Array.isArray(merged.size)) {
+          if (merged.look && !picksShape && model.shape === 'angle' && Array.isArray(merged.size)) {
             merged.seatDepth = seatDepthOf({ size: merged.size, seatDepth: model.seatDepth })
           }
           const draft = FurnitureDraftSchema.safeParse(merged)

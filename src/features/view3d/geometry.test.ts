@@ -4,7 +4,7 @@ import type { FurnitureModel } from '@/domain/furniture-model'
 import { OUTER_WALL_THICKNESS } from '@/domain/geometry/outline'
 import { rectangleOutline } from '@/domain/room'
 import type { Wall } from '@/domain/wall'
-import { CAMERA_FOV, CAMERA_LIMITS, fitCamera, floorGeometry, furnitureGeometry, hidesRoom, interiorWallGeometry, outerWallGeometry, outerWalls, panelGeometry, toScene, toSceneRotation } from './geometry'
+import { CAMERA_FOV, CAMERA_LIMITS, fitCamera, floorGeometry, furnitureGeometry, hidesRoom, interiorWallGeometry, outerWallGeometry, outerWalls, panelGeometry, previewPlacement, toScene, toSceneRotation } from './geometry'
 
 type Shape = Pick<FurnitureModel, 'size' | 'shape' | 'seatDepth' | 'returnSide'>
 
@@ -85,6 +85,16 @@ describe('furnitureGeometry', () => {
   it('builds a corner sofa as wide as its seat is deep', () => {
     const geometry = furnitureGeometry({ ...sofa, size: [90, 200, 80] })
     expect(bounds(geometry)).toEqual({ x: [-45, 45], y: [0, 80], z: [-100, 100] })
+  })
+})
+
+describe('previewPlacement', () => {
+  it.each<[number, number, number]>([[260, 180, 85], [30, 20, 48], [1, 1, 1000]])('fits a piece of %s × %s × %s in a ball of radius 1, centered', (w, d, h) => {
+    const { scale, position } = previewPlacement([w, d, h])
+    const corner = new Vector3(...toScene(w / 2, d / 2, h)).multiplyScalar(scale).add(new Vector3(...position))
+    const foot = new Vector3(...toScene(w / 2, d / 2)).multiplyScalar(scale).add(new Vector3(...position))
+    expect(corner.length()).toBeCloseTo(1)
+    expect(foot.length()).toBeCloseTo(1)
   })
 })
 

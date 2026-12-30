@@ -2,11 +2,14 @@ import { ImagePlus, X } from 'lucide-react'
 import { useRef, useState, type DragEvent } from 'react'
 import { WithTooltip } from '@/components/WithTooltip'
 import { Button } from '@/components/ui/button'
-import { PHOTO_LIMITS } from '@/domain/photo-room'
 import { cn } from '@/lib/utils'
 import type { PreparedPhoto } from './photo-files'
 
 interface PhotoDropzoneProps {
+  /** What the photos show, for screen readers. */
+  label: string
+  /** Most photos it takes. */
+  max: number
   photos: readonly PreparedPhoto[]
   /** Photos are being read. */
   busy: boolean
@@ -15,10 +18,9 @@ interface PhotoDropzoneProps {
 }
 
 /** Where photos are dropped or picked, with a thumbnail of each one. */
-export function PhotoDropzone({ photos, busy, onAdd, onRemove }: PhotoDropzoneProps) {
+export function PhotoDropzone({ label, max, photos, busy, onAdd, onRemove }: PhotoDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
-  const { max } = PHOTO_LIMITS.count
   const full = photos.length >= max
 
   const drop = (e: DragEvent) => {
@@ -30,7 +32,7 @@ export function PhotoDropzone({ photos, busy, onAdd, onRemove }: PhotoDropzonePr
   return (
     <div
       role="group"
-      aria-label="Photos of the room"
+      aria-label={label}
       className={cn('grid gap-3 rounded-2xl border-2 border-dashed border-input p-4', over && 'border-primary bg-accent text-accent-foreground')}
       onDragOver={(e) => {
         e.preventDefault()

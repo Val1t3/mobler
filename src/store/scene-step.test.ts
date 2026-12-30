@@ -1,7 +1,7 @@
 import { createModel, emptyScene } from '@/domain/catalog'
 import type { FurnitureModel } from '@/domain/furniture-model'
 import type { Scene } from '@/domain/scene'
-import { stepBack, usesModel, withChanges, withCurrentModels, withoutModel, type SceneStep } from './scene-step'
+import { asMade, stepBack, usesModel, withChanges, withoutModel, type SceneStep } from './scene-step'
 
 const chair = createModel({ name: 'Chair', category: 'seating', size: [45, 50, 90] })
 const table = createModel({ name: 'Table', category: 'table', size: [120, 80, 75] })
@@ -64,12 +64,29 @@ describe('withChanges', () => {
   })
 })
 
-describe('withCurrentModels', () => {
-  it('takes a model away as it is now, and leaves the other changes alone', () => {
+describe('asMade', () => {
+  it('takes a model away as it is now', () => {
     const edited = { ...chair, name: 'Stool' }
-    const [remove, edit] = [{ id: chair.id, from: chair, to: undefined }, { id: table.id, from: table, to: { ...table, name: 'Desk' } }]
-    expect(withCurrentModels([remove, edit], [edited, table])).toEqual([{ ...remove, from: edited }, edit])
-    expect(withCurrentModels([remove], [])).toEqual([remove])
+    const remove = { id: chair.id, from: chair, to: undefined }
+    expect(asMade([remove], [edited, table], [table])).toEqual([{ ...remove, from: edited }])
+    expect(asMade([remove], [], [])).toEqual([remove])
+  })
+
+  it('tells what an edit really changed, so that the opposite one puts back all of it, and nothing else', () => {
+    const [from, to]: FurnitureModel[] = [{ ...table, size: [300, 200, 75] }, table]
+    const edit = { id: table.id, from, to }
+    // Renamed and made a corner sofa from another room: its seat has to follow the size.
+    const before: FurnitureModel[] = [{ ...from, name: 'Sofa', shape: 'angle', seatDepth: 90 }]
+    const after = withChanges(before, [edit])
+    expect(after[0]).toMatchObject({ name: 'Sofa', size: table.size, seatDepth: 80 })
+    const [made] = asMade([edit], before, after)
+    expect(withChanges(after, [{ id: table.id, from: made.to, to: made.from }])).toEqual(before)
+  })
+
+  it('leaves alone a model that is added, or that is gone', () => {
+    const add = { id: table.id, from: undefined, to: table }
+    const edit = { id: chair.id, from: chair, to: { ...chair, name: 'Stool' } }
+    expect(asMade([add, edit], [], [table])).toEqual([add, edit])
   })
 })
 

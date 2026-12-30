@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { FurnitureAnswerSchema, type FurnitureAnswer, type FurnitureRequest } from '@/domain/photo-furniture'
 import {
   GeneratedRoomSchema,
   PhotoAnalysisSchema,
@@ -10,7 +11,7 @@ import {
 } from '@/domain/photo-room'
 import { RELAY_PATH } from '@/lib/relay-path'
 
-const NO_RELAY = 'Building a room from photos needs the local server of mobler and Claude Code: start it with `bun run dev`, and open the page it gives.'
+const NO_RELAY = 'Asking Claude needs the local server of mobler and Claude Code: start it with `bun run dev`, and open the page it gives.'
 
 /** Sends a request to the relay (server/claude-room). Throws an error with a message for the user; an aborted call rejects too. */
 async function post<T>(path: string, body: unknown, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
@@ -42,3 +43,7 @@ export const analyzePhotos = (request: AnalyzeRequest, signal: AbortSignal): Pro
 /** Asks Claude to place everything, with the measurements of the user. */
 export const generateRoom = (request: GenerateRequest, signal: AbortSignal): Promise<GeneratedRoom> =>
   post('/generate', request, GeneratedRoomSchema, signal)
+
+/** Asks Claude for the detailed look of a piece of furniture, from its photos or from a change the user wants. */
+export const describeFurniture = (request: FurnitureRequest, signal: AbortSignal): Promise<FurnitureAnswer> =>
+  post('/furniture', request, FurnitureAnswerSchema, signal)

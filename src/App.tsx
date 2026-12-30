@@ -1,5 +1,5 @@
 import { Scan } from 'lucide-react'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ComponentProps } from 'react'
 import { Button } from '@/components/ui/button'
 import { WithTooltip } from '@/components/WithTooltip'
 import { CatalogTray } from '@/features/catalog/CatalogTray'
@@ -19,6 +19,20 @@ import { useUiStore } from '@/store/ui-store'
 
 // three.js is heavy: only load it when the 3D view is opened.
 const View3D = lazy(() => import('@/features/view3d/View3D').then((m) => ({ default: m.View3D })))
+const FurniturePreview3D = lazy(() => import('@/features/view3d/FurniturePreview').then((m) => ({ default: m.FurniturePreview })))
+
+/** The 3D preview of the furniture form, or why it is not there: the form works without it. */
+function FurniturePreview(props: ComponentProps<typeof FurniturePreview3D>) {
+  return (
+    <div className="relative h-[230px] overflow-hidden rounded-2xl bg-linear-to-b from-(--view3d-top) to-(--view3d-bottom)">
+      <ViewErrorBoundary fallback={<p className="p-4">The 3D preview could not be loaded.</p>}>
+        <Suspense fallback={<p className="p-4">Loading 3D preview…</p>}>
+          <FurniturePreview3D {...props} />
+        </Suspense>
+      </ViewErrorBoundary>
+    </div>
+  )
+}
 
 /** The rounded frame that a view fills. */
 const VIEW_FRAME = 'relative min-h-0 overflow-hidden rounded-3xl shadow-panel'
@@ -74,7 +88,7 @@ function App() {
         status={<StatusBar />}
         catalog={<CatalogTray />}
       />
-      <AppDialogs />
+      <AppDialogs FurniturePreview={FurniturePreview} />
     </>
   )
 }

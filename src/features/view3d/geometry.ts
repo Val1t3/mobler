@@ -280,3 +280,12 @@ export function fitCamera(room: Pick<Room, 'outline' | 'height'>, aspect: number
   const distanceToTarget = clamp(Math.max(comfortable, ...cornerDistances), CAMERA_LIMITS.distance.min, CAMERA_LIMITS.distance.max)
   return { position: direction.multiplyScalar(distanceToTarget).add(target), target }
 }
+
+/**
+ * How a piece alone, given in cm, is shown in the preview of the furniture form: scaled so that the ball around it has a
+ * radius of 1, centered on the origin, whatever its size. The camera and the lights then never move.
+ */
+export function previewPlacement([w, d, h]: FurnitureModel['size']): { scale: number; position: Triple } {
+  const scale = 2 / (Math.hypot(w, d, h) * CM)
+  return { scale, position: [0, (-h / 2) * CM * scale, 0] }
+}

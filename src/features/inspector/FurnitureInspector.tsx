@@ -162,6 +162,9 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
           </Button>
         </div>
       )}
+      <Button variant="outline" className="mt-2 rounded-full" onClick={() => useUiStore.getState().openDialog({ type: 'edit-furniture', modelId: model.id })}>
+        {model.look ? 'Change the 3D look' : '3D look from photos'}
+      </Button>
       <InspectorMessage message={formatMessage(error, units)} />
       {(copies > 1 || otherRooms.length > 0) && (
         <Button variant="outline" className="mt-2 rounded-full" onClick={() => layout().detachInstance(instance.id)}>

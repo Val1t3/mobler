@@ -7,6 +7,7 @@ import { currentLayoutOf } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
 import { useUiStore, type DialogRequest } from '@/store/ui-store'
 import { AppDialogs } from './AppDialogs'
+import { PreviewStub } from './PreviewStub'
 
 const initialLayout = useLayoutStore.getState()
 const initialUi = useUiStore.getState()
@@ -23,7 +24,7 @@ beforeEach(() => {
 
 function open(request: DialogRequest) {
   act(() => ui().openDialog(request))
-  return render(<AppDialogs />)
+  return render(<AppDialogs FurniturePreview={PreviewStub} />)
 }
 
 async function replace(label: string, value: string) {
@@ -34,7 +35,7 @@ async function replace(label: string, value: string) {
 
 describe('AppDialogs', () => {
   it('renders nothing without a request', () => {
-    render(<AppDialogs />)
+    render(<AppDialogs FurniturePreview={PreviewStub} />)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -44,7 +45,7 @@ describe('AppDialogs', () => {
         <button type="button" onClick={() => ui().openDialog({ type: 'edit-furniture', modelId: layout().models[0].id })}>
           Open
         </button>
-        <AppDialogs />
+        <AppDialogs FurniturePreview={PreviewStub} />
       </>,
     )
     const opener = screen.getByRole('button', { name: 'Open' })
@@ -62,7 +63,7 @@ describe('AppDialogs', () => {
         <button type="button" onClick={() => ui().openDialog({ type: 'rooms' })}>
           Living room
         </button>
-        <AppDialogs />
+        <AppDialogs FurniturePreview={PreviewStub} />
       </>,
     )
     const opener = screen.getByRole('button', { name: 'Living room' })

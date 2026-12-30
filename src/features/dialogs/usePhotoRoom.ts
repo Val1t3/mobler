@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { generatedScene } from '@/domain/generated-scene'
 import { atOrigin, type Outline } from '@/domain/geometry/outline'
 import { estimatedOutline, measurementFields, type Measurement, type MeasurementField, type PhotoAnalysis } from '@/domain/photo-room'
 import { RoomDraftSchema, rectangleOutline, roomSize, type RoomDraft } from '@/domain/room'
 import type { Scene } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
-import { photoData, type PreparedPhoto } from './photo-files'
-import { analyzePhotos, generateRoom } from './photo-room-api'
+import { analyzePhotos, generateRoom } from './claude-api'
+import { toRequestPhoto, type PreparedPhoto } from './photo-files'
+import { useClaudeCall } from './useClaudeCall'
 
 /** Where the user stands between their photos and the finished room. */
 export type PhotoRoomStep =
@@ -49,21 +50,13 @@ export interface PhotoRoom {
 export function usePhotoRoom(onDone: (scene: Scene) => void): PhotoRoom {
   const [step, setStep] = useState<PhotoRoomStep>({ type: 'photos' })
   const [shape, setShape] = useState<PhotoRoomShape>()
-  const callRef = useRef<AbortController | null>(null)
-  useEffect(() => () => callRef.current?.abort(), [])
+  const { run: runCall, cancel } = useClaudeCall()
 
   /** Runs a call to Claude; `previous` is the step to come back to if it fails or is cancelled. */
   const run = async <T>(previous: FormStep, call: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> => {
-    const controller = new AbortController()
-    callRef.current = controller
-    try {
-      const answer = await call(controller.signal)
-      if (!controller.signal.aborted) return answer
-      setStep(previous)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      setStep(controller.signal.aborted ? previous : { ...previous, error: message })
-    }
+    const result = await runCall(call)
+    if (result.type === 'done') return result.answer
+    setStep(result.type === 'failed' ? { ...previous, error: result.error } : previous)
     return undefined
   }
 
@@ -107,9 +100,7 @@ export function usePhotoRoom(onDone: (scene: Scene) => void): PhotoRoom {
       setStep({ type: 'measurements', analysis, fields })
     },
     generate,
-    cancel: () => callRef.current?.abort(),
+    cancel,
     back: () => setStep((current) => (current.type === 'measurements' ? { type: 'shape', analysis: current.analysis } : { type: 'photos' })),
   }
 }
-
-const toRequestPhoto = (photo: PreparedPhoto) => ({ mediaType: 'image/jpeg' as const, data: photoData(photo) })

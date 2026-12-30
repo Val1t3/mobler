@@ -6,6 +6,7 @@ import { currentLayoutOf } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
 import { useUiStore } from '@/store/ui-store'
 import { AppDialogs } from './AppDialogs'
+import { PreviewStub } from './PreviewStub'
 import type * as PhotoFiles from './photo-files'
 
 /** Ends the reading of `slow.jpg`, which waits for it. */
@@ -71,7 +72,7 @@ async function confirmShape() {
 /** Opens "From photos" with one photo. */
 async function openPhotos() {
   act(() => ui().openDialog({ type: 'room' }))
-  const view = render(<AppDialogs />)
+  const view = render(<AppDialogs FurniturePreview={PreviewStub} />)
   await click('From photos')
   await userEvent.upload(screen.getByLabelText('Photos'), photo('one.jpg'))
   await screen.findByRole('img', { name: 'one.jpg' })
@@ -400,7 +401,7 @@ describe('photos still being read', () => {
 describe('the start of a new room', () => {
   it('creates the room, then lets the user draw its shape', async () => {
     act(() => ui().openDialog({ type: 'room' }))
-    render(<AppDialogs />)
+    render(<AppDialogs FurniturePreview={PreviewStub} />)
     await click('Start from scratch')
     await click('Draw the shape')
     expect(roomSize(layout().scene.room)).toEqual({ length: 420, width: 360 })
@@ -409,7 +410,7 @@ describe('the start of a new room', () => {
 
   it('goes back to the choice, and keeps the dimensions from one way to the other', async () => {
     act(() => ui().openDialog({ type: 'room' }))
-    render(<AppDialogs />)
+    render(<AppDialogs FurniturePreview={PreviewStub} />)
     await click('Start from scratch')
     await userEvent.clear(screen.getByLabelText('Length (cm)'))
     await userEvent.type(screen.getByLabelText('Length (cm)'), '500')

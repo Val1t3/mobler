@@ -4,12 +4,12 @@ Lay out your apartment the way you would in The Sims' build mode.
 
 mobler rebuilds your home from your measurements and photos. You then move your furniture around to try out new layouts, on a top-down 2D plan or in a 3D view.
 
-> **Project status:** as many rooms as you want, of any shape, shown one at a time. Create one from its measurements, reshape it or draw its walls, or let Claude rebuild one from photos, draw interior walls, place windows and doors, drag furniture from the catalog, and see the result on the plan and in 3D. Lengths are shown in centimeters or in feet and inches. The rooms are saved in the browser, and can be exported and imported as one JSON file.
+> **Project status:** as many rooms as you want, of any shape, shown one at a time. Create one from its measurements, reshape it or draw its walls, or let Claude rebuild one from photos, draw interior walls, place windows and doors, drag furniture from the catalog, let Claude model your own pieces in 3D from photos, and see the result on the plan and in 3D. Lengths are shown in centimeters or in feet and inches. The rooms are saved in the browser, and can be exported and imported as one JSON file.
 
 ## Requirements
 
 - [bun](https://bun.sh) ≥ 1.4. It is the project's only package manager: do not use npm, yarn or pnpm.
-- To build a room from photos: [Claude Code](https://claude.com/claude-code), signed in with your Claude subscription (`claude auth login`). The rest of the app works without it.
+- To build a room or a piece of furniture from photos: [Claude Code](https://claude.com/claude-code), signed in with your Claude subscription (`claude auth login`). The rest of the app works without it.
 
 ## Getting started
 
@@ -38,7 +38,15 @@ A new room is a rectangle. On the plan, click one of its walls, then:
 
 **New room → From photos** takes 1 to 8 photos and the dimensions of the room. Claude lists what it sees and draws the shape of the room, a rectangle unless the photos show something else. You confirm that shape, or correct it on the drawing. Claude then asks for a few measurements, and places the furniture, the windows and the doors. Check the result: it is an estimate, except for what you measured.
 
-It works only on a local server (`bun run dev` or `bun run preview`), which runs the `claude` command with your own subscription, without any API key. The photos are reduced and their metadata removed in the browser, then sent to Anthropic; mobler does not keep them.
+## Furniture from photos
+
+**New furniture → From photos** takes 1 to 4 photos of a piece, what you call it if the photos show several, and the dimensions you know. Claude describes it as an assembly of simple parts, with their materials and colors, and fills in the form. Turn the piece in the preview, correct its dimensions, or ask for a change in writing ("the legs are thinner"). Nothing is added before you save.
+
+A piece you already have gets a 3D look the same way, from its properties or its form: it keeps its name and dimensions, and its copies do not move. The plan still shows its simple shape.
+
+## Photos and Claude
+
+Building from photos works only on a local server (`bun run dev` or `bun run preview`), which runs the `claude` command with your own subscription, without any API key. The photos are reduced and their metadata removed in the browser, then sent to Anthropic; mobler does not keep them.
 
 ## Scripts
 
@@ -89,7 +97,7 @@ src/
 │   └── keyboard/  # Shortcuts
 ├── components/ui/ # Generated shadcn components
 └── lib/           # Utilities
-server/claude-room/ # Local relay to the Claude CLI (Vite plugin), to build a room from photos
+server/claude-room/ # Local relay to the Claude CLI (Vite plugin), to build a room or a piece of furniture from photos
 e2e/               # Playwright tests
 ```
 

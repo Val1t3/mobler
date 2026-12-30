@@ -8,6 +8,7 @@ import { useUnits } from '@/store/use-units'
 import { INPUT_CLASS } from './dialog-styles'
 import { FormError } from './FormError'
 import { FormField } from './FormField'
+import { isFilled } from './is-filled'
 
 const DIMENSION_LABELS: Readonly<Record<Dimension, string>> = { width: 'width', depth: 'depth', height: 'height', sill: 'sill height' }
 
@@ -21,9 +22,6 @@ interface MeasurementsFormProps {
   onBack: () => void
   onSubmit: (measurements: Measurement[]) => void
 }
-
-/** True if a field holds a text, even one that is not a length: a browser hides from `value` what is not a number. */
-const isFilled = (input: unknown): boolean => input instanceof HTMLInputElement && (input.value.trim() !== '' || input.validity.badInput)
 
 /** "From photos", second form: what Claude asks to measure. An empty field is left to its estimate. */
 export function MeasurementsForm({ fields, values, onChange, error, onBack, onSubmit }: MeasurementsFormProps) {

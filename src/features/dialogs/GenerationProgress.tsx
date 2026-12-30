@@ -4,8 +4,9 @@ import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter } from '@/components/ui/dialog'
 
 const STEPS = {
-  analyzing: 'Claude is looking at your photos…',
-  generating: 'Claude is placing your furniture…',
+  analyzing: { title: 'Claude is looking at your photos…', note: 'It may take a few minutes. Your current room does not change until it is done.' },
+  generating: { title: 'Claude is placing your furniture…', note: 'It may take a few minutes. Your current room does not change until it is done.' },
+  modeling: { title: 'Claude is modeling your furniture…', note: 'It usually takes less than a minute. Nothing changes in your rooms until you save.' },
 } as const
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -29,13 +30,13 @@ export function GenerationProgress({ step, onCancel }: GenerationProgressProps) 
       <div className="grid justify-items-center gap-3 py-6 text-center">
         <LoaderCircle aria-hidden className="size-9 animate-spin" />
         <p role="status" className="m-0 font-bold">
-          {STEPS[step]}
+          {STEPS[step].title}
         </p>
         <p className="m-0 text-sm tabular-nums">
           <span className="sr-only">Elapsed time: </span>
           {clock(seconds)}
         </p>
-        <DialogDescription className="text-[13px]">It may take a few minutes. Your current room does not change until it is done.</DialogDescription>
+        <DialogDescription className="text-[13px]">{STEPS[step].note}</DialogDescription>
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" className="rounded-full" onClick={onCancel}>
