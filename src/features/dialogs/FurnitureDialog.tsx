@@ -1,90 +1,29 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { LengthInput } from '@/components/LengthInput'
-import { CATEGORIES, NEW_FURNITURE_DRAFT, templateDraft } from '@/domain/catalog'
-import { CATEGORY_IDS, FURNITURE_LIMITS, SHAPES, type FurnitureDraft, type FurnitureModel } from '@/domain/furniture-model'
-import { defaultSeatDepth } from '@/domain/geometry/furniture'
-import { safeColor } from '@/lib/color'
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog'
+import { NEW_FURNITURE_DRAFT, templateDraft } from '@/domain/catalog'
+import { SIZE_MESSAGE, type FurnitureDraft, type FurnitureModel } from '@/domain/furniture-model'
+import type { FurnitureRequest } from '@/domain/photo-furniture'
 import { joinNames, pluralize } from '@/lib/format'
-import { LENGTH_NOTES, UNIT_LABELS, formatMessage } from '@/lib/units'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout-store'
 import { selectIssues, selectModel, selectModelUses, type ModelUse } from '@/store/selectors'
 import { useUiStore, type DialogRequest } from '@/store/ui-store'
-import { useUnits } from '@/store/use-units'
 import { ConfirmDialog } from './ConfirmDialog'
-import { DIALOG_CLASS, INPUT_CLASS, MESSAGE_CLASS, SELECT_CLASS } from './dialog-styles'
-import { FormField } from './FormField'
+import { DIALOG_CLASS } from './dialog-styles'
+import { FormError } from './FormError'
+import { describedValues, formValues, knownLengths, lengthsOf, lookValues, outlineOf, sizeOf, toInput, withDescription, type PieceLengths } from './furniture-form'
+import { FurnitureFields } from './FurnitureFields'
+import { FurniturePhotoForm } from './FurniturePhotoForm'
+import { GenerationProgress } from './GenerationProgress'
+import { LookSection, type FurniturePreview } from './LookSection'
+import { useFurnitureLook } from './useFurnitureLook'
 import { useReturnFocus } from './useReturnFocus'
 
-type FurnitureRequest = Extract<DialogRequest, { type: 'new-furniture' | 'edit-furniture' }>
+type FurnitureDialogRequest = Extract<DialogRequest, { type: 'new-furniture' | 'edit-furniture' }>
 
-const SHAPE_LABELS: Record<(typeof SHAPES)[number], string> = {
-  box: 'Box',
-  cylinder: 'Cylinder (round table, pouf)',
-  angle: 'Corner sofa (L-shaped)',
-}
-
-/** The lengths of the form, in cm; NaN while a field holds no valid length. */
-interface FormLengths {
-  width: number
-  depth: number
-  height: number
-  seatDepth: number
-}
-
-/** The form as typed, read into a draft on submit. */
-interface FormValues extends FormLengths {
-  name: string
-  category: string
-  shape: string
-  returnSide: string
-  color: string
-  link: string
-}
-
-function formValues(draft: FurnitureDraft): FormValues {
-  const [width, depth, height] = draft.size
-  return {
-    name: draft.name,
-    category: draft.category,
-    shape: draft.shape ?? 'box',
-    width,
-    depth,
-    height,
-    seatDepth: draft.seatDepth ?? 90,
-    returnSide: draft.returnSide ?? 'right',
-    color: safeColor(draft.color ?? CATEGORIES[draft.category].color),
-    link: draft.link ?? '',
-  }
-}
-
-/**
- * The form's values as the store's input: the store validates them with FurnitureDraftSchema.
- * The corner sofa fields are hidden for the other shapes, so they are only sent for it; with a detailed look, all
- * those of the shape are.
- */
-const toInput = (v: FormValues, detailed: boolean) => ({
-  name: v.name,
-  category: v.category,
-  ...(detailed ? {} : { shape: v.shape }),
-  size: [v.width, v.depth, v.height],
-  ...(!detailed && v.shape === 'angle' ? { seatDepth: v.seatDepth, returnSide: v.returnSide } : {}),
-  color: v.color,
-  link: v.link,
-})
-
-/** Picking the corner sofa shape brings the seat depth within the piece, as the inspector does. */
-function withShape(v: FormValues, shape: string): FormValues {
-  if (shape !== 'angle' || v.shape === 'angle') return { ...v, shape }
-  const fitting = defaultSeatDepth([v.width, v.depth])
-  return { ...v, shape, seatDepth: Math.min(v.seatDepth || fitting, fitting) }
-}
-
-function initialDraft(request: FurnitureRequest, model: FurnitureModel | undefined): FurnitureDraft {
+function initialDraft(request: FurnitureDialogRequest, model: FurnitureModel | undefined): FurnitureDraft {
   if (request.type === 'edit-furniture' && model) return model
   if (request.type === 'new-furniture' && request.template !== undefined) return templateDraft(request.template) ?? NEW_FURNITURE_DRAFT
   return NEW_FURNITURE_DRAFT
@@ -103,43 +42,77 @@ function deleteMessage(name: string, uses: readonly ModelUse[]): string {
   return `Delete “${name}” from the catalog${copies > 0 ? ` and remove its ${placed}` : ''}? This cannot be undone.`
 }
 
+const NO_SIZE: PieceLengths = { width: Number.NaN, depth: Number.NaN, height: Number.NaN }
+
 /**
  * The furniture form: a new piece (blank, or adjusted from a template before it is added),
  * or the edit of a catalog model, which changes every copy placed, in all the rooms. Deleting a model asks first.
+ * Claude can give the piece a detailed 3D look from photos: it fills in a blank form, and leaves the rest of another one alone.
  */
-export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
+export function FurnitureDialog({ request, Preview }: { request: FurnitureDialogRequest; Preview: FurniturePreview }) {
   const closeDialog = useUiStore((s) => s.closeDialog)
   const returnFocus = useReturnFocus()
-  const units = useUnits()
-  const unit = UNIT_LABELS[units]
   const editedId = request.type === 'edit-furniture' ? request.modelId : undefined
   const model = useLayoutStore(selectModel(editedId))
   const uses = useLayoutStore((s) => (editedId === undefined ? undefined : selectModelUses(s).get(editedId))) ?? []
   const otherRooms = otherRoomNames(uses)
   const [values, setValues] = useState(() => formValues(initialDraft(request, model)))
-  /** A detailed look replaces the shape, which can no longer be picked. */
-  const detailed = Boolean(model?.look)
   const [place, setPlace] = useState(true)
   const [confirming, setConfirming] = useState(false)
-  const [error, setError] = useState<string>()
+  const draft = useFurnitureLook(model?.look ?? null)
+  const { step, look, photos, error, setError } = draft
+  /** What the user calls the piece in their photos: its name, until they say more. */
+  const [subject, setSubject] = useState<string>()
+  /** The lengths typed with the photos of a blank piece; the other pieces use those of the form. */
+  const [known, setKnown] = useState(NO_SIZE)
+  /** The lengths the form was filled in with, by default or by Claude: any other one was typed. */
+  const [filled, setFilled] = useState(() => lengthsOf(values))
+  const [instruction, setInstruction] = useState('')
   const editing = editedId !== undefined
   if (editing && !model) return null
+  /** Nothing is known of the piece yet: Claude fills in the whole form. */
+  const blank = !editing && request.type === 'new-furniture' && request.template === undefined
 
-  const set = (key: Exclude<keyof FormValues, keyof FormLengths>) => (e: { target: { value: string } }) =>
-    setValues((v) => ({ ...v, [key]: e.target.value }))
-  const setLength = (key: keyof FormLengths) => (cm: number) => setValues((v) => ({ ...v, [key]: cm }))
-  const { min, max } = FURNITURE_LIMITS.size
+  const ask = async (size: FurnitureRequest['size'], correction: FurnitureRequest['correction']) => {
+    const whole = blank && !correction
+    const outline = whole ? null : outlineOf(values)
+    const described = await draft.ask({ subject: subject ?? values.name, size, outline, correction }, whole ? describedValues(values) : lookValues(values))
+    if (!described) return
+    if (correction) setInstruction('')
+    if (!whole) return setValues((v) => ({ ...v, color: described.color }))
+    const next = withDescription(values, described)
+    setValues(next)
+    setFilled(lengthsOf(next))
+  }
+
+  const undo = () => {
+    const next = { ...values, ...draft.undo?.() }
+    setValues(next)
+    // Lengths that come back were not typed.
+    if (next.width !== values.width || next.depth !== values.depth || next.height !== values.height) setFilled(lengthsOf(next))
+  }
+
+  const openPhotos = () => {
+    setKnown(knownLengths(known, values, filled))
+    draft.goTo('photos')
+  }
+
+  const correct = () => {
+    const size = sizeOf(values)
+    if (!size) return setError(SIZE_MESSAGE)
+    if (look) void ask(size, { look, color: values.color, instruction: instruction.trim() })
+  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const layout = useLayoutStore.getState()
     const ui = useUiStore.getState()
     if (editedId) {
-      const message = layout.updateModel(editedId, toInput(values, detailed))
+      const message = layout.updateModel(editedId, toInput(values, look))
       if (message) return setError(message)
       return ui.closeDialog()
     }
-    const result = layout.addModel(toInput(values, detailed), { place, grid: ui.gridSize })
+    const result = layout.addModel(toInput(values, look), { place, grid: ui.gridSize })
     if (!result.ok) return setError(result.error)
     ui.setCatalogTab('mine')
     ui.closeDialog()
@@ -151,106 +124,80 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
     }
   }
 
+  /** Escape first stops Claude, then leaves the photos, and only then closes the form. */
+  const leave = () => {
+    if (step === 'working') draft.cancel()
+    else if (step === 'photos') draft.goTo('form')
+    else closeDialog()
+  }
+
   return (
     <>
-      <Dialog open={!confirming} onOpenChange={(open) => !open && closeDialog()}>
-        <DialogContent className={DIALOG_CLASS} showCloseButton={false} {...returnFocus}>
+      <Dialog open={!confirming} onOpenChange={(open) => !open && leave()}>
+        <DialogContent
+          className={cn(DIALOG_CLASS, (look || step !== 'form') && 'sm:max-w-[560px]')}
+          showCloseButton={false}
+          // A click beside the dialog must not throw away the photos, nor a look that is not saved.
+          onInteractOutside={(e) => (step !== 'form' || photos.length > 0 || look !== (model?.look ?? null)) && e.preventDefault()}
+          {...returnFocus}
+        >
           <DialogTitle className="text-2xl">{model ? `Edit “${model.name}”` : 'New furniture'}</DialogTitle>
-          <form className="grid gap-2.5" onSubmit={submit} noValidate>
-            <FormField label="Name">
-              <Input className={INPUT_CLASS} value={values.name} maxLength={60} onChange={set('name')} />
-            </FormField>
-            <div className={cn('grid gap-2', !detailed && 'grid-cols-2')}>
-              <FormField label="Category">
-                <select className={SELECT_CLASS} value={values.category} onChange={set('category')}>
-                  {CATEGORY_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {CATEGORIES[id].label}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              {!detailed && (
-                <FormField label="Shape">
-                  <select className={SELECT_CLASS} value={values.shape} onChange={(e) => setValues((v) => withShape(v, e.target.value))}>
-                    {SHAPES.map((shape) => (
-                      <option key={shape} value={shape}>
-                        {SHAPE_LABELS[shape]}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
+          {step === 'working' && <GenerationProgress step="modeling" onCancel={draft.cancel} />}
+          {step === 'photos' && (
+            <FurniturePhotoForm
+              photos={photos}
+              onPhotosChange={draft.setPhotos}
+              subject={subject ?? values.name}
+              onSubjectChange={setSubject}
+              size={blank ? known : values}
+              onSizeChange={(size) => (blank ? setKnown((v) => ({ ...v, ...size })) : setValues((v) => ({ ...v, ...size })))}
+              estimates={blank}
+              error={error}
+              onBack={() => draft.goTo('form')}
+              onSubmit={(size) => void ask(size, null)}
+            />
+          )}
+          {step === 'form' && (
+            <form className="grid gap-2.5" onSubmit={submit} noValidate>
+              <LookSection
+                look={look}
+                size={sizeOf(values)}
+                color={values.color}
+                Preview={Preview}
+                onPhotos={openPhotos}
+                instruction={instruction}
+                onInstructionChange={setInstruction}
+                onCorrect={correct}
+                onRemove={() => draft.removeLook(lookValues(values))}
+                onUndo={draft.undo && undo}
+              />
+              <FurnitureFields values={values} onChange={setValues} detailed={look !== null} />
+              {otherRooms.length > 0 && (
+                <p className="m-0 text-[13px]">Also used in {joinNames(otherRooms)}: your changes apply there too.</p>
               )}
-            </div>
-            {!detailed && values.shape === 'angle' && (
-              <div className="grid grid-cols-2 gap-2">
-                <FormField label={`Seat depth (${unit})`}>
-                  <LengthInput
-                    className={INPUT_CLASS}
-                    min={FURNITURE_LIMITS.seatDepth.min}
-                    max={max}
-                    value={values.seatDepth}
-                    onChange={setLength('seatDepth')}
-                  />
-                </FormField>
-                <FormField label="Corner return (seen on the plan)">
-                  <select className={SELECT_CLASS} value={values.returnSide} onChange={set('returnSide')}>
-                    <option value="right">On the right</option>
-                    <option value="left">On the left</option>
-                  </select>
-                </FormField>
-              </div>
-            )}
-            <div className="grid grid-cols-3 gap-2">
-              <FormField label={`Width (${unit})`}>
-                <LengthInput className={INPUT_CLASS} min={min} max={max} value={values.width} onChange={setLength('width')} />
-              </FormField>
-              <FormField label={`Depth (${unit})`}>
-                <LengthInput className={INPUT_CLASS} min={min} max={max} value={values.depth} onChange={setLength('depth')} />
-              </FormField>
-              <FormField label={`Height (${unit})`}>
-                <LengthInput className={INPUT_CLASS} min={min} max={max} value={values.height} onChange={setLength('height')} />
-              </FormField>
-            </div>
-            <DialogDescription className="text-[13px]">
-              Measure at the widest point. The front is the “depth” side, marked with a line on the plan.
-              {units === 'imperial' && ` ${LENGTH_NOTES.imperial}`}
-            </DialogDescription>
-            <div className="grid grid-cols-2 gap-2">
-              <FormField label="Color">
-                <Input className={`${INPUT_CLASS} p-1`} type="color" value={values.color} onChange={set('color')} />
-              </FormField>
-              <FormField label="Product link (optional)">
-                <Input className={INPUT_CLASS} type="url" placeholder="https://" value={values.link} onChange={set('link')} />
-              </FormField>
-            </div>
-            {otherRooms.length > 0 && (
-              <p className="m-0 text-[13px]">Also used in {joinNames(otherRooms)}: your changes apply there too.</p>
-            )}
-            {!editing && (
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={place} onCheckedChange={(checked) => setPlace(checked === true)} />
-                Place it in the middle of the room
-              </label>
-            )}
-            <p role="alert" className={`${MESSAGE_CLASS} text-danger`}>
-              {formatMessage(error, units)}
-            </p>
-            <DialogFooter className="sm:justify-start">
-              {editing && (
-                <Button type="button" variant="ghost" className="rounded-full text-danger hover:text-danger" onClick={() => setConfirming(true)}>
-                  Delete from the catalog
+              {!editing && (
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={place} onCheckedChange={(checked) => setPlace(checked === true)} />
+                  Place it in the middle of the room
+                </label>
+              )}
+              <FormError message={error} />
+              <DialogFooter className="sm:justify-start">
+                {editing && (
+                  <Button type="button" variant="ghost" className="rounded-full text-danger hover:text-danger" onClick={() => setConfirming(true)}>
+                    Delete from the catalog
+                  </Button>
+                )}
+                <span className="flex-1" />
+                <Button type="button" variant="outline" className="rounded-full" onClick={closeDialog}>
+                  Cancel
                 </Button>
-              )}
-              <span className="flex-1" />
-              <Button type="button" variant="outline" className="rounded-full" onClick={closeDialog}>
-                Cancel
-              </Button>
-              <Button type="submit" className="rounded-full">
-                Save
-              </Button>
-            </DialogFooter>
-          </form>
+                <Button type="submit" className="rounded-full">
+                  Save
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
       {editedId && (

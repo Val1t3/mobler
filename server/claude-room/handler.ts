@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { FurnitureAnswerSchema, FurnitureRequestSchema, type FurnitureAnswer } from '@/domain/photo-furniture'
 import {
   AnalyzeRequestSchema,
   GenerateRequestSchema,
@@ -9,6 +10,7 @@ import {
   type PhotoAnalysis,
 } from '@/domain/photo-room'
 import { ClaudeError, askClaude } from './claude-cli'
+import { FURNITURE_SYSTEM_PROMPT, furniturePrompt } from './furniture-prompts'
 import { SYSTEM_PROMPT, analyzePrompt, generatePrompt } from './prompts'
 
 /** Room for every photo, plus the analysis and the measurements. */
@@ -37,7 +39,7 @@ function checkCaller({ socket, headers }: IncomingMessage): void {
   const host = parseUrl(`http://${headers.host}`)
   const origin = parseUrl(headers.origin ?? '')
   if (!isLoopbackAddress(socket.remoteAddress) || !host || !isLoopbackName(host.hostname) || origin?.host !== headers.host) {
-    throw new HttpError(403, 'Rooms can be generated only from this computer, on the page of the local server.')
+    throw new HttpError(403, 'Claude can be used only from this computer, on the page of the local server.')
   }
 }
 
@@ -63,7 +65,7 @@ type Ask = typeof askClaude
 const invalidRequest = () => new HttpError(400, 'Invalid request.')
 
 /** Turns the body of a request into the call to Claude it asks for; undefined if the path is unknown. */
-function prepare(path: string | undefined, body: unknown, ask: Ask): ((signal: AbortSignal) => Promise<PhotoAnalysis | GeneratedRoom>) | undefined {
+function prepare(path: string | undefined, body: unknown, ask: Ask): ((signal: AbortSignal) => Promise<PhotoAnalysis | GeneratedRoom | FurnitureAnswer>) | undefined {
   if (path === '/analyze') {
     const request = AnalyzeRequestSchema.safeParse(body)
     if (!request.success) throw invalidRequest()
@@ -76,10 +78,16 @@ function prepare(path: string | undefined, body: unknown, ask: Ask): ((signal: A
     const { photos } = request.data
     return (signal) => ask({ system: SYSTEM_PROMPT, prompt: generatePrompt(request.data), photos, schema: GeneratedRoomSchema, signal })
   }
+  if (path === '/furniture') {
+    const request = FurnitureRequestSchema.safeParse(body)
+    if (!request.success) throw invalidRequest()
+    const { photos } = request.data
+    return (signal) => ask({ system: FURNITURE_SYSTEM_PROMPT, prompt: furniturePrompt(request.data), photos, schema: FurnitureAnswerSchema, signal })
+  }
   return undefined
 }
 
-/** The HTTP side of the relay, mounted on RELAY_PATH: `POST /analyze` and `POST /generate`. */
+/** The HTTP side of the relay, mounted on RELAY_PATH: `POST /analyze` and `POST /generate` for a room, `POST /furniture` for one piece. */
 export function createHandler(ask: Ask = askClaude): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   /** The call in progress. A cancelled one no longer counts, even if its process takes a moment to stop. */
   let current: AbortSignal | undefined
@@ -89,7 +97,7 @@ export function createHandler(ask: Ask = askClaude): (req: IncomingMessage, res:
     if (req.method !== 'POST') throw new HttpError(405, 'Use POST.')
     const run = prepare(req.url?.split('?')[0], await readJson(req), ask)
     if (!run) throw new HttpError(404, 'Unknown address.')
-    if (current && !current.aborted) throw new HttpError(409, 'Claude is already working on a room. Wait until it is done, or cancel it.')
+    if (current && !current.aborted) throw new HttpError(409, 'Claude is already working for mobler. Wait until it is done, or cancel it.')
     current = signal
     try {
       return await run(signal)

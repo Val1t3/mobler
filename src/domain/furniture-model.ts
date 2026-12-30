@@ -36,6 +36,9 @@ export const FurnitureModelSchema = z.object({
 
 export type FurnitureModel = z.infer<typeof FurnitureModelSchema>
 
+/** What the 3D view needs to draw a piece. */
+export type FurnitureBody = Pick<FurnitureModel, 'size' | 'shape' | 'seatDepth' | 'returnSide' | 'color' | 'look'>
+
 /** True if two models hold the same value for a field: `size` and `look` are compared by their content. */
 export const sameField = (a: FurnitureModel, b: FurnitureModel, key: keyof FurnitureModel): boolean =>
   a[key] === b[key] || ((key === 'size' || key === 'look') && JSON.stringify(a[key]) === JSON.stringify(b[key]))
@@ -53,7 +56,7 @@ export const MODEL_FIELDS = FurnitureModelSchema.keyof().options
 export const sameFurniture = (a: FurnitureModel, b: FurnitureModel): boolean =>
   MODEL_FIELDS.every((key) => key === 'id' || sameField(a, b, key))
 
-const SIZE_MESSAGE = `Each dimension must be between ${lengthRangeTag(FURNITURE_LIMITS.size.min, FURNITURE_LIMITS.size.max)}.`
+export const SIZE_MESSAGE = `Each dimension must be between ${lengthRangeTag(FURNITURE_LIMITS.size.min, FURNITURE_LIMITS.size.max)}.`
 
 const SEAT_DEPTH_MESSAGE = `The seat depth goes from ${minLengthTag(FURNITURE_LIMITS.seatDepth.min)} to the smaller of the two floor dimensions.`
 

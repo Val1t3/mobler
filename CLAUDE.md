@@ -31,7 +31,7 @@ bun run test -t "moves a piece of furniture"
 bun run test:e2e e2e/smoke.spec.ts
 ```
 
-Building a room from photos also needs the Claude CLI on the machine, signed in with a subscription (`claude auth login`). No test calls it.
+Building a room or a piece of furniture from photos also needs the Claude CLI on the machine, signed in with a subscription (`claude auth login`). No test calls it.
 
 First Playwright run on a machine: `bunx playwright install chromium`.
 
@@ -109,6 +109,7 @@ src/
     shared-catalog.ts mergeCatalogs: adds rooms that come with their own furniture to the shared catalog, reusing the models already there (pure)
     furniture-look.ts the detailed look of a piece of furniture in 3D: parts, materials, limits
     photo-room.ts     schemas exchanged with the relay to build a room from photos, the shape Claude saw as an outline, measurements to ask for
+    photo-furniture.ts schemas exchanged with the relay to model a piece of furniture from photos or to correct its look, and the piece described (pure)
     generated-scene.ts  the scene of a room generated from photos (pure)
     rooms-file.ts     schema of the exported JSON: the shared catalog and every room
     import.ts         tolerant parsing of imported JSON (English values only), of one scene or several rooms, serialization
@@ -119,7 +120,7 @@ src/
   store/
     layout-store.ts   the furniture catalog, the scene shown and the other rooms (single source of truth) + actions, undo/redo history, persistence
     history.ts        pure undo/redo stacks (50 steps), used by the layout store
-    scene-step.ts     what an undo step holds: a scene and the models it changed in the catalog; removes a model from the steps (pure)
+    scene-step.ts     what an undo step holds: a scene and the models it changed in the catalog; what a step really changed (`asMade`); removes a model from the steps (pure)
     ui-store.ts       selection, active tool, view mode, units, grid size, catalog filters, catalog drag, panels, fit requests,
                       the open dialog, the status bar's flash message
     selectors.ts      derived data: list of the rooms, current layout, conflicts, problems and host walls of the windows and doors, furniture in the way of a door, counters (memoized)
@@ -137,13 +138,14 @@ src/
                       place, slide and resize windows and doors), MiniToolbar, WallToolbar, OpeningToolbar, SideToolbar and CornerToolbar, GridSizeSelect
     view3d/           R3F scene, lazy-loaded: geometry.ts (pure: plan → 3D coordinates, furniture and wall geometry, window and door holes and panels, cut walls,
                       default camera), CameraRig (orbit, pan, zoom, fit), Room3D (parquet, outer walls), Furniture3D and
-                      InteriorWall3D, Window3D and Door3D (on SelectableSolid: edges, tint, click, one finish or one per group of the geometry), Lights;
+                      InteriorWall3D, Window3D and Door3D (on SelectableSolid, a Solid that a click selects: edges, tint, one finish or one per group of the geometry), Lights;
+                      FurniturePreview (one piece alone, for the furniture form; it shares useFurnitureBody with Furniture3D);
                       look-geometry.ts (pure: the parts of a detailed look → one geometry)
     inspector/        InspectorPanel (foldable): RoomInspector, FurnitureInspector, WallInspector, OpeningInspector, SideInspector, CornerInspector; Field / LengthField / SelectField commit on the
                       native change event (Enter, blur), one undo step per edit
     dialogs/          AppDialogs renders the dialog requested in ui-store: RoomDialogs (My rooms and New room, which share the focus to give back), RoomDialog (RoomStartChoice, then EmptyRoomForm
-                      or PhotoRoomSteps, driven by usePhotoRoom: photos, RoomShapeForm and its OutlineEditor, measurements), RoomsDialog (open, rename, delete; one RoomRow each), FurnitureDialog (new, from a template, edit, delete),
-                      ExportImportDialog, ConfirmDialog; photo-files.ts (reduces the photos), photo-room-api.ts (calls the relay)
+                      or PhotoRoomSteps, driven by usePhotoRoom: photos, RoomShapeForm and its OutlineEditor, measurements), RoomsDialog (open, rename, delete; one RoomRow each), FurnitureDialog (new, from a template, edit, delete: FurnitureFields, LookSection and FurniturePhotoForm, driven by useFurnitureLook; furniture-form.ts reads the fields),
+                      ExportImportDialog, ConfirmDialog; photo-files.ts (reduces the photos), usePhotoPicker (adds them to a form), claude-api.ts (calls the relay), useClaudeCall (one call that can be cancelled)
     keyboard/         keymap.ts (pure: key press → command) + useKeyboardShortcuts (runs it on the stores)
   lib/                cn, ids, number formatting, units.ts (lengths, areas and volumes shown and read in cm or feet and inches),
                       length-tags.ts (lengths inside messages), outline-text.ts (names and lengths of the sides of a room), relay-path.ts, color validation, useThemeColors (theme tokens for the canvases)
@@ -151,7 +153,7 @@ src/
   components/ui/      shadcn components (do not edit by hand, not linted)
 server/
   claude-room/        the relay to Claude, a Vite plugin for local servers: plugin.ts (mounts it), handler.ts (HTTP, checks),
-                      claude-cli.ts (runs `claude -p`), prompts.ts
+                      claude-cli.ts (runs `claude -p`), prompts.ts and furniture-prompts.ts
 ```
 
 ### Data model
@@ -169,7 +171,7 @@ A scene is one room. The user has several: the store holds the catalog in `model
 - `src/store/`: the layout store is the **single source of truth** for the scene. Views read it through narrow selectors (`useLayoutStore((s) => s.x)`) and change it through its actions. Update actions that validate user input return an error message (`string | undefined`) that the inspector shows.
 - Actions that create something return its id (`placeFurniture`, `duplicateInstance`…), so the caller can select it: the layout store never imports `ui-store`. `ui-store` drops a selection whose item no longer exists in the scene.
 - Form input has its own zod schemas with user-facing messages (`FurnitureDraftSchema`, `RoomDraftSchema`, `WallDraftSchema`, `OpeningDraftSchema`); the store actions validate with them.
-- History: one step per discrete action. A step (`SceneStep`) holds the scene and only the models it changed: undoing in a room changes back the fields that this step changed, unless another room has changed them since, and a model that another room uses is never taken away. `deleteModel` removes a model and its instances from every room and from their undo steps: it cannot be undone, and the UI asks first, naming the other rooms (`selectModelUses`). A drag calls `beginGesture()` on its first move, then updates without snapshots, and `endGesture()` when it ends, so one drag is one undo step. Each room keeps its own history while the others are shown; adding, opening, importing or deleting a room is not an undo step. The history is not persisted.
+- History: one step per discrete action. A step (`SceneStep`) holds the scene and only the models it changed: undoing in a room changes back the fields that this step changed, unless another room has changed them since, and the opposite step holds what was really changed (`asMade`), so that redo restores a look or a seat depth that undo had to drop, and a model that another room uses is never taken away. `deleteModel` removes a model and its instances from every room and from their undo steps: it cannot be undone, and the UI asks first, naming the other rooms (`selectModelUses`). A drag calls `beginGesture()` on its first move, then updates without snapshots, and `endGesture()` when it ends, so one drag is one undo step. Each room keeps its own history while the others are shown; adding, opening, importing or deleting a room is not an undo step. The history is not persisted.
 - Persistence: zustand `persist` saves only the catalog and the rooms (`models`, `scene` and `otherScenes`, key `mobler-scene-v3`; the former keys `mobler-scene-v2` and `mobler-scene-v1` are read when that one is empty, never written) and, in `ui-store`, the units, the grid size and the collapsed panels (key `mobler-ui-v1`). On load the rooms go through `readableRooms`, and the demo room stays if none can be repaired. Every save holds all the rooms, so a tab reads them again when another one saves (`storage` event), keeps its own room on screen and drops its undo steps.
 - UI state that is not part of the scene (selection, tool, view mode `2d | both | 3d`, units, grid size, catalog filters, collapsed panels) goes into `ui-store`. The 2D viewport (pan/zoom) and the 3D camera are view state and stay local to their feature; "Recenter" reaches them through the `fitRequest` counter of `ui-store`.
 - The view mode is not persisted: it starts from `defaultViewMode` (plan and 3D view, or the plan alone between 1000 and 1300 px wide, where two views side by side are too small). At 1000 px and below, the page is one column and the views are stacked.
@@ -178,7 +180,9 @@ A scene is one room. The user has several: the store holds the catalog in `model
 - "New room" adds a room and shows it: `createRoom` starts from `emptyScene`, and a room built from photos goes through `generatedScene` then `importRooms`. The catalog is the same in the new room. An import adds the rooms of the file, it replaces none. `deleteRoom` cannot be undone, so the UI asks first, and it keeps the only room. When another room is shown, whatever the reason, `ui-store` drops the selection (two copies of a room hold the same ids) and fits the views.
 - A room from photos takes two calls to Claude: `/analyze` (what is in the room, its shape, what to measure), then `/generate` (where everything goes). They keep no session: the second one sends the photos and the first answer again. The steps, the photos, the shape and the measurements are a form draft, local to `RoomDialog`; the store changes only at the end. The shape of the room and the typed measurements are imposed by `generatedScene`, whatever Claude answers.
 - The shape Claude saw is an estimate: `estimatedOutline` stretches it to the typed length and width (a rectangle if it makes no sense), and the user always confirms or corrects it (`RoomShapeForm`) before the second call, which gets that outline with its walls numbered from 1. Windows and doors come back as a wall number and a point of the plan, projected on that wall; `fitInRoom` brings the furniture back inside the walls. `OutlineEditor` is an SVG for the pointer only, hidden from screen readers: whatever it does, the fields and buttons around it do too.
-- The relay (`server/claude-room`) runs the user's Claude CLI, so it spends their subscription: it answers only the page it serves, from the same computer, one room at a time, and it takes API keys and other providers out of the environment and ignores the settings files, which may hold some. Claude gets no tool, and neither the photos nor the session are written to the disk. A call that is cancelled stops the process. It exists only with `vite` and `vite preview`, never on a deployed site.
+- A piece from photos takes one call, `/furniture`, and each correction another one, with the current look and the photos if there are some. `useFurnitureLook` keeps the look as a draft next to the fields of the form: nothing reaches the store before "Save", which goes through `addModel` or `updateModel`. The lengths and the outline the user gave are imposed by `describedFurniture`, whatever Claude answers. Only a blank new piece is filled in as a whole; a template, an existing piece or a correction takes just the look and the main color.
+- `App` hands `FurniturePreview` over to `AppDialogs` as a prop, lazy-loaded: the dialogs neither import the 3D view nor bring three.js into the initial bundle. Unit tests use `PreviewStub`.
+- The relay (`server/claude-room`) runs the user's Claude CLI, so it spends their subscription: it answers only the page it serves, from the same computer, one call at a time, and it takes API keys and other providers out of the environment and ignores the settings files, which may hold some. Claude gets no tool, and neither the photos nor the session are written to the disk. A call that is cancelled stops the process. It exists only with `vite` and `vite preview`, never on a deployed site.
 - `plugin.ts` loads the rest of the relay on the first request with `runnerImport`, which resolves `@/`. It is loaded with the Vite config, where `@/` does not resolve: its own imports stay relative, with their extension. The relay is not reloaded by HMR: restart the dev server after a change in `server/`.
 - Dialogs have no Radix trigger, so their content spreads `useReturnFocus`, which gives the focus back to the control that opened them.
 - The inspector shows the store's values and keeps what the user types as a local draft until it is committed; the store action validates it and returns the message shown under the fields. A refused value puts the stored one back.

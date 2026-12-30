@@ -254,4 +254,10 @@ describe('InspectorPanel', () => {
     expect(screen.getByLabelText('Shape')).toHaveValue('box')
     expect(screen.queryByRole('button', { name: 'Back to a simple shape' })).not.toBeInTheDocument()
   })
+  it('opens the form of the piece, where Claude gives it a 3D look', async () => {
+    render(<InspectorPanel />)
+    selectFurniture('a')
+    await userEvent.click(screen.getByRole('button', { name: '3D look from photos' }))
+    expect(useUiStore.getState().dialog).toEqual({ type: 'edit-furniture', modelId: 'box' })
+  })
 })

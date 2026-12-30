@@ -27,10 +27,6 @@ export const stepBack = (scene: Scene, changes: readonly ModelChange[] = []): Sc
   changes: changes.map(({ id, from, to }) => ({ id, from: to, to: from })),
 })
 
-/** The changes with the models they take away as they are now: another room may have edited them since they were added. */
-export const withCurrentModels = (changes: readonly ModelChange[], models: readonly FurnitureModel[]): ModelChange[] =>
-  changes.map((change) => (change.to ? change : { ...change, from: models.find((m) => m.id === change.id) ?? change.from }))
-
 /** Sets the fields that differ between `from` and `to`, except those that hold another value than `from` by now. */
 function patched(model: FurnitureModel, from: FurnitureModel, to: FurnitureModel): FurnitureModel {
   const changed = MODEL_FIELDS.filter((key) => !sameField(from, to, key) && sameField(model, from, key))
@@ -55,6 +51,16 @@ export function withChanges(
     return current.map((m) => (m.id === id ? patched(m, from, to) : m))
   }, models)
 }
+
+/**
+ * The changes as they were really made, from the catalog before and after them: another room may have edited the models
+ * since, so some fields were left alone and others had to follow. This is what the opposite step has to put back.
+ */
+export const asMade = (changes: readonly ModelChange[], before: readonly FurnitureModel[], after: readonly FurnitureModel[]): ModelChange[] =>
+  changes.map(({ id, from, to }) => {
+    const find = (models: readonly FurnitureModel[]) => models.find((m) => m.id === id)
+    return { id, from: from && (find(before) ?? from), to: from && to ? (find(after) ?? to) : to }
+  })
 
 const isPlaced = (scene: Scene, modelId: string): boolean => scene.layouts.some((l) => l.instances.some((i) => i.modelId === modelId))
 

@@ -25,7 +25,7 @@ const RoomSizeSchema = RoomDraftSchema.omit({ name: true })
 export type RoomSize = z.infer<typeof RoomSizeSchema>
 
 /** A photo reduced to JPEG by the browser, in base64. */
-const PhotoSchema = z.object({
+export const PhotoSchema = z.object({
   mediaType: z.literal('image/jpeg'),
   data: z.string().max(PHOTO_LIMITS.base64Length).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 })

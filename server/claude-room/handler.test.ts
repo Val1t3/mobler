@@ -74,6 +74,39 @@ describe('the relay', () => {
     expect(prompt).toContain('143.5')
   })
 
+  it('describes a piece of furniture, from what is known of it', async () => {
+    const described = { name: 'Desk' }
+    ask.mockResolvedValue(described)
+    const request = { photos, subject: 'the "desk"', size: [120, null, 75], outline: null, correction: null }
+    expect(await call({ path: '/furniture', body: request })).toEqual({ status: 200, body: described })
+    const { prompt, photos: sent } = ask.mock.calls[0][0]
+    expect(sent).toEqual(photos)
+    expect(prompt).toContain('The user calls it "the \\"desk\\""')
+    expect(prompt).toContain('Width: 120 cm. Height: 75 cm. The user measured this')
+    expect(prompt).toContain('Estimate the depth from the photos')
+    expect(prompt).not.toContain('Seen from above')
+    expect(prompt).not.toContain('asks for this change')
+  })
+
+  it('corrects the look of a piece without its photos, within its outline', async () => {
+    ask.mockResolvedValue({})
+    const look = [{ type: 'ellipsoid', material: 'fabric', at: [0, 0, 0], size: [10, 10, 10], name: 'cushion' }]
+    const request = {
+      photos: [],
+      subject: '',
+      size: [260, 180, 85],
+      outline: { shape: 'angle', seatDepth: 95, returnSide: 'left' },
+      correction: { look, color: '#aa8855', instruction: 'Two cushions' },
+    }
+    expect((await call({ path: '/furniture', body: request })).status).toBe(200)
+    const { prompt } = ask.mock.calls[0][0]
+    expect(prompt).toMatch(/^Width: 260 cm/)
+    expect(prompt).toContain('a corner sofa whose seat is 95 cm deep, with a backrest along the back and along the left side')
+    expect(prompt).toContain('"name":"cushion"')
+    expect(prompt).toContain('#aa8855 as its main color')
+    expect(prompt).toContain('The user asks for this change: "Two cushions"')
+  })
+
   it.each<[string, number, Call]>([
     ['another site', 403, { headers: { Origin: 'https://example.com' } }],
     ['a page without origin', 403, { headers: { Origin: 'null' } }],
@@ -85,6 +118,7 @@ describe('the relay', () => {
     ['no photo', 400, { body: { room, photos: [] } }],
     ['a photo that is not base64', 400, { body: { room, photos: [{ mediaType: 'image/jpeg', data: '<svg>' }] } }],
     ['walls that cross', 400, { path: '/generate', body: { room, photos, outline: [[0, 0], [400, 300], [400, 0], [0, 300]], analysis, measurements: [] } }],
+    ['a piece without photos nor look', 400, { path: '/furniture', body: { photos: [], subject: '', size: [null, null, null], outline: null, correction: null } }],
     ['too large a body', 413, { body: ' '.repeat(33_000_001) }],
   ])('refuses %s', async (_, status, options) => {
     const answer = await call(options)

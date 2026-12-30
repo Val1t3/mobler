@@ -1,4 +1,4 @@
-import { photoData, preparePhoto, reducedSize } from './photo-files'
+import { preparePhoto, reducedSize, toRequestPhoto } from './photo-files'
 
 describe('photo files', () => {
   afterEach(() => {
@@ -22,7 +22,7 @@ describe('photo files', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,AAAA')
     const photo = await preparePhoto(new File(['x'], 'room.png', { type: 'image/png' }))
     expect(photo.name).toBe('room.png')
-    expect(photoData(photo)).toBe('AAAA')
+    expect(toRequestPhoto(photo)).toEqual({ mediaType: 'image/jpeg', data: 'AAAA' })
     expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 1568, 784)
     expect(bitmap.close).toHaveBeenCalled()
   })

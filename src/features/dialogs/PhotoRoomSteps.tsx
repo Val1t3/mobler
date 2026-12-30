@@ -5,6 +5,7 @@ import { MeasurementsForm } from './MeasurementsForm'
 import type { PreparedPhoto } from './photo-files'
 import { PhotoRoomForm } from './PhotoRoomForm'
 import { RoomShapeForm } from './RoomShapeForm'
+import type { PhotosUpdate } from './usePhotoPicker'
 import type { PhotoRoom } from './usePhotoRoom'
 
 interface PhotoRoomStepsProps {
@@ -12,7 +13,7 @@ interface PhotoRoomStepsProps {
   values: RoomDraft
   onChange: (values: RoomDraft) => void
   photos: readonly PreparedPhoto[]
-  onPhotosChange: (update: (photos: readonly PreparedPhoto[]) => readonly PreparedPhoto[]) => void
+  onPhotosChange: PhotosUpdate
   onBack: () => void
 }
 

@@ -265,6 +265,13 @@ describe('the catalog', () => {
     expect(store().updateModel('box', { size: [260, 60, 80] })).toMatch(/seat depth/)
   })
 
+  it('fits the hidden seat of a corner sofa that gets a look and a smaller size at once', () => {
+    const look: Look = [{ type: 'ellipsoid', name: '', material: 'fabric', at: [0, 0, 0], size: [100, 50, 80] }]
+    useLayoutStore.setState({ models: [{ ...box, shape: 'angle', size: [260, 180, 80] }], scene: emptyScene() })
+    expect(store().updateModel('box', { size: [260, 80, 80], look })).toBeUndefined()
+    expect(store().models[0]).toMatchObject({ seatDepth: 80, look })
+  })
+
   it('adds a piece with a detailed look', () => {
     const look: Look = [{ type: 'ellipsoid', name: '', material: 'fabric', at: [0, 0, 0], size: [100, 50, 80] }]
     expect(store().addModel({ ...sofa, look })).toMatchObject({ ok: true })
@@ -490,6 +497,19 @@ describe('the catalog shared by the rooms', () => {
     expect(model(stool)).toBeDefined()
     store().redo()
     expect(model(id)).toMatchObject({ size: [150, 40, 45], color: '#111111' })
+  })
+
+  it('brings back with redo a look that undo dropped, since it was made for another shape', () => {
+    const id = add('Table')
+    store().updateModel(id, { shape: 'cylinder' })
+    go('Attic')
+    const look: Look = [{ type: 'ellipsoid', name: '', material: 'wood', at: [0, 0, 0], size: [100, 50, 80] }]
+    store().updateModel(id, { look })
+    go('Living room')
+    store().undo()
+    expect(model(id)).toMatchObject({ shape: 'box', look: null })
+    store().redo()
+    expect(model(id)).toMatchObject({ shape: 'cylinder', look })
   })
 
   it('leaves alone a field that another room changed after the edit', () => {
