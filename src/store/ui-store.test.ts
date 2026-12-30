@@ -35,6 +35,46 @@ describe('useUiStore', () => {
     expect(ui()).toMatchObject({ selection: { kind: 'wall', id: 'w' }, tool: 'curved-wall', viewMode: 'both' })
   })
 
+  it('draws the outline of the room, one corner at a time', () => {
+    ui().addOutlinePoint([0, 0])
+    expect(ui().outlineDraft).toEqual([])
+    ui().setTool('outline')
+    ui().addOutlinePoint([0, 0])
+    ui().addOutlinePoint([300, 0])
+    ui().closeOutline()
+    // Not a room yet: what was drawn stays.
+    expect(ui().flash?.message).toBe('A room has 3 to 40 walls.')
+    expect(ui()).toMatchObject({ tool: 'outline', outlineDraft: [[0, 0], [300, 0]] })
+    ui().setTool('select')
+    expect(ui().outlineDraft).toEqual([])
+  })
+
+  it('closes the outline, fits the views and tells what was lost', () => {
+    useLayoutStore.getState().createRoom({ name: 'Test', length: 400, width: 300, height: 250 })
+    useLayoutStore.getState().addOpening('e1', 150)
+    const { fitRequest } = ui()
+    ui().setTool('outline')
+    for (const [x, y] of [[0, 0], [300, 0], [200, 250]]) ui().addOutlinePoint([x, y])
+    ui().closeOutline()
+    expect(ui()).toMatchObject({ tool: 'select', outlineDraft: [], fitRequest: fitRequest + 1 })
+    expect(ui().flash?.message).toBe('1 window or door removed: no place left in the new shape.')
+  })
+
+  it('also tells the interior walls that were lost', () => {
+    useLayoutStore.getState().createRoom({ name: 'Test', length: 400, width: 300, height: 250 })
+    useLayoutStore.getState().addWall('full', [100, 100], [300, 100])
+    useLayoutStore.getState().addOpening('e1', 150)
+    // Hardly any drawn room has no place for a wall, which is made shorter first.
+    const drawOutline = () => {
+      const { scene } = useLayoutStore.getState()
+      useLayoutStore.setState({ scene: { ...scene, room: { ...scene.room, walls: [], openings: [] } } })
+      return undefined
+    }
+    useLayoutStore.setState({ drawOutline })
+    ui().closeOutline()
+    expect(ui().flash?.message).toBe('1 window or door and 1 interior wall removed: no place left in the new shape.')
+  })
+
   it('keeps the plan visible while a building tool is active', () => {
     ui().setViewMode('3d')
     ui().setTool('wall')

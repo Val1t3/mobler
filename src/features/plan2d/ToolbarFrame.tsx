@@ -22,6 +22,12 @@ export function ToolbarFrame({ anchor, bounds, label, children }: ToolbarPlaceme
       aria-label={label}
       className="absolute z-10 flex w-max max-w-[calc(100%-8px)] -translate-x-1/2 flex-wrap justify-center gap-1 rounded-[22px] bg-card p-[5px] shadow-panel"
       style={{ left, top }}
+      // Leaving a field of the inspector commits its value, which can move the toolbar away between the press
+      // and the click: the field keeps the focus during the press, and commits just before the action.
+      onMouseDown={(e) => e.preventDefault()}
+      onClickCapture={() => {
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+      }}
     >
       {children}
     </div>

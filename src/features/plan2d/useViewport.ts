@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
+import type { Box } from '@/domain/geometry/math'
 import { fitView, screenToWorld, viewTransform, worldToScreen, zoomView, type Size, type Transform, type View } from './viewport'
 
 export interface Viewport {
@@ -22,20 +23,20 @@ function wheelPixels(e: WheelEvent): number {
 }
 
 /**
- * Pan and zoom of the plan: view state local to the plan, not part of the scene. The room
- * is fitted again when its size changes or when `fitRequest` changes (the Recenter button).
+ * Pan and zoom of the plan: view state local to the plan, not part of the scene. The view
+ * follows the size of the room until the user pans, zooms or reshapes the room; it is fitted again
+ * when `fitRequest` changes (the Recenter button, another room, new dimensions).
  */
-export function useViewport(room: { length: number; width: number }, fitRequest: number): Viewport {
+export function useViewport(room: Box, fitRequest: number): Viewport {
   const containerRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ width: 0, height: 0 })
   // The view the user panned or zoomed to, tagged with the fit it started from: once the
-  // room or the fit request changes, the tag no longer matches and the fitted view shows.
-  const fitKey = `${room.length}x${room.width}#${fitRequest}`
-  const [moved, setMoved] = useState<{ key: string; view: View } | null>(null)
-  const view = moved?.key === fitKey ? moved.view : fitView(room)
+  // fit request changes, the tag no longer matches and the fitted view shows.
+  const [moved, setMoved] = useState<{ fit: number; view: View } | null>(null)
+  const view = moved?.fit === fitRequest ? moved.view : fitView(room)
   const transform = viewTransform(view, size)
 
-  const setView = (next: View) => setMoved({ key: fitKey, view: next })
+  const setView = (next: View) => setMoved({ fit: fitRequest, view: next })
 
   const clientToWorld = (clientX: number, clientY: number) => {
     const rect = containerRef.current?.getBoundingClientRect()

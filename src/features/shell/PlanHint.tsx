@@ -5,6 +5,7 @@ import { useUnits } from '@/store/use-units'
 
 const hints = (units: Units): Record<Tool, string> => ({
   select: 'Wheel: zoom · drag the background: pan · Alt: no snapping',
+  outline: 'Click each corner of the room, then the first one or Enter to close · Shift: 45° angles · Alt: no snapping · Backspace: undo a corner · Escape: cancel',
   wall: 'Drag on the plan to draw a wall · Shift: 45° angles · Alt: no snapping · Escape: done',
   'half-wall': `Drag to draw a half wall (${formatLength(HALF_WALL_HEIGHT, units)} high, adjustable) · Shift: 45° angles · Alt: no snapping · Escape: done`,
   'curved-wall': 'Drag from one end to the other, then pull the middle handle to bend the wall · Escape: done',

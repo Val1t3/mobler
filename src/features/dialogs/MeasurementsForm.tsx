@@ -46,10 +46,8 @@ export function MeasurementsForm({ fields, values, onChange, error, onBack, onSu
   return (
     <form className="grid gap-3" onSubmit={submit} noValidate>
       <DialogDescription className="text-[13px]">
-        {fields.length > 0
-          ? 'Claude needs a few measurements to place everything. Leave a field empty to let it estimate.'
-          : 'Claude has everything it needs: there is nothing to measure.'}
-        {fields.length > 0 && units === 'imperial' && ` ${LENGTH_NOTES.imperial}`}
+        Claude needs a few measurements to place everything. Leave a field empty to let it estimate.
+        {units === 'imperial' && ` ${LENGTH_NOTES.imperial}`}
       </DialogDescription>
       {fields.map(({ id, item, dimension, hint, limits }, k) => (
         <div key={id} className="grid gap-1">

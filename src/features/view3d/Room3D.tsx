@@ -2,14 +2,11 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef, type ReactNode } from 'react'
 import { Vector3, type Group, type Mesh } from 'three'
 import type { Opening } from '@/domain/opening'
-import { roomSize, type Room } from '@/domain/room'
-import { CM, CUT_WALL_HEIGHT, hidesRoom, outerWallGeometry, outerWalls, toScene, type OuterWall } from './geometry'
+import type { Room } from '@/domain/room'
+import { CUT_WALL_HEIGHT, floorGeometry, hidesRoom, outerWallGeometry, outerWalls, type OuterWall } from './geometry'
 import { parquetTexture } from './parquet'
 import { useDisposable } from './useDisposable'
 import type { SceneColors } from './useSceneColors'
-
-/** Thickness of the floor slab, in cm. */
-const FLOOR_THICKNESS = 4
 
 const viewDirection = new Vector3()
 
@@ -64,15 +61,15 @@ interface Room3DProps {
 
 /** The empty room: parquet floor and outer walls. */
 export function Room3D({ room, openings, renderOpenings, colors }: Room3DProps) {
-  const { length, width } = roomSize(room)
   const walls = useMemo(() => outerWalls(room.outline), [room.outline])
-  const parquet = useMemo(() => parquetTexture({ length, width }, colors), [length, width, colors])
+  const parquet = useMemo(() => parquetTexture(colors), [colors])
+  const floor = useMemo(() => floorGeometry(room.outline), [room.outline])
   useDisposable(parquet)
+  useDisposable(floor)
 
   return (
     <>
-      <mesh position={toScene(length / 2, width / 2, -FLOOR_THICKNESS / 2)} receiveShadow>
-        <boxGeometry args={[length * CM, FLOOR_THICKNESS * CM, width * CM]} />
+      <mesh geometry={floor} receiveShadow>
         <meshStandardMaterial map={parquet} roughness={0.85} />
       </mesh>
       {walls.map((wall) => (

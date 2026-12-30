@@ -1,4 +1,4 @@
-import { clamp } from '@/domain/geometry/math'
+import { clamp, type Box } from '@/domain/geometry/math'
 
 /*
  * The 2D viewport, as pure functions: the only place where the plan converts between
@@ -32,10 +32,11 @@ export interface Transform {
 export const MIN_VIEW_WIDTH = 60
 export const MAX_VIEW_WIDTH = 8000
 
-/** The whole room with a margin around it, for the dimensions and some air. */
-export function fitView(room: { length: number; width: number }): View {
-  const pad = Math.max(room.length, room.width) * 0.12 + 40
-  return { x: -pad, y: -pad, width: room.length + 2 * pad, height: room.width + 2 * pad }
+/** The whole room, given by its bounding box, with a margin around it, for the dimensions and some air. */
+export function fitView({ x1, y1, x2, y2 }: Box): View {
+  const [length, width] = [x2 - x1, y2 - y1]
+  const pad = Math.max(length, width) * 0.12 + 40
+  return { x: x1 - pad, y: y1 - pad, width: length + 2 * pad, height: width + 2 * pad }
 }
 
 export function viewTransform(view: View, size: Size): Transform {

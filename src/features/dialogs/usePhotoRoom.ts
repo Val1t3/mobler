@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { generatedScene } from '@/domain/generated-scene'
-import { measurementFields, type Measurement, type MeasurementField, type PhotoAnalysis } from '@/domain/photo-room'
-import { RoomDraftSchema, type RoomDraft } from '@/domain/room'
+import { atOrigin, type Outline } from '@/domain/geometry/outline'
+import { estimatedOutline, measurementFields, type Measurement, type MeasurementField, type PhotoAnalysis } from '@/domain/photo-room'
+import { RoomDraftSchema, rectangleOutline, roomSize, type RoomDraft } from '@/domain/room'
 import type { Scene } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
 import { photoData, type PreparedPhoto } from './photo-files'
@@ -11,21 +12,33 @@ import { analyzePhotos, generateRoom } from './photo-room-api'
 export type PhotoRoomStep =
   | { type: 'photos'; error?: string }
   | { type: 'analyzing' }
+  | { type: 'shape'; analysis: PhotoAnalysis; error?: string }
   | { type: 'measurements'; analysis: PhotoAnalysis; fields: readonly MeasurementField[]; error?: string }
   | { type: 'generating' }
 
 /** A step where the user fills in a form, and that can show why the call after it failed. */
-type FormStep = Extract<PhotoRoomStep, { type: 'photos' | 'measurements' }>
+type FormStep = Exclude<PhotoRoomStep, { type: 'analyzing' | 'generating' }>
+
+/** The shape of the room: as Claude saw it (undefined if it made no sense), and as the user left it. */
+export interface PhotoRoomShape {
+  estimate: Outline | undefined
+  outline: Outline
+}
 
 export interface PhotoRoom {
   step: PhotoRoomStep
-  /** First call to Claude; goes straight to the second one if there is nothing to measure. */
+  /** Undefined before the first analysis. */
+  shape: PhotoRoomShape | undefined
+  reshape: (outline: Outline) => void
+  /** First call to Claude, then the user confirms the shape of the room. */
   analyze: (room: RoomDraft, photos: readonly PreparedPhoto[]) => Promise<void>
+  /** The shape is right: asks for the measurements, or goes straight to the second call if there are none. */
+  confirmShape: (room: RoomDraft, photos: readonly PreparedPhoto[], analysis: PhotoAnalysis) => Promise<void>
   /** Second call to Claude, then the room is added and shown. */
   generate: (room: RoomDraft, photos: readonly PreparedPhoto[], analysis: PhotoAnalysis, measurements: readonly Measurement[]) => Promise<void>
   /** Stops the call in progress and goes back to the step before it. */
   cancel: () => void
-  /** Goes back from the measurements to the photos. */
+  /** Goes back from the measurements to the shape, and from the shape to the photos. */
   back: () => void
 }
 
@@ -35,6 +48,7 @@ export interface PhotoRoom {
  */
 export function usePhotoRoom(onDone: (scene: Scene) => void): PhotoRoom {
   const [step, setStep] = useState<PhotoRoomStep>({ type: 'photos' })
+  const [shape, setShape] = useState<PhotoRoomShape>()
   const callRef = useRef<AbortController | null>(null)
   useEffect(() => () => callRef.current?.abort(), [])
 
@@ -54,14 +68,17 @@ export function usePhotoRoom(onDone: (scene: Scene) => void): PhotoRoom {
   }
 
   const generate: PhotoRoom['generate'] = async (draft, photos, analysis, measurements) => {
-    const room = RoomDraftSchema.parse(draft)
-    const previous: FormStep = { type: 'measurements', analysis, fields: measurementFields(analysis) }
+    if (!shape) return
+    const { name, height } = RoomDraftSchema.parse(draft)
+    const fields = measurementFields(analysis)
+    const previous: FormStep = fields.length > 0 ? { type: 'measurements', analysis, fields } : { type: 'shape', analysis }
     setStep({ type: 'generating' })
-    const { length, width, height } = room
-    const request = { room: { length, width, height }, photos: photos.map(toRequestPhoto), analysis, measurements: [...measurements] }
+    // The user may have pulled a corner past the top or the left of the room.
+    const outline = atOrigin(shape.outline)
+    const request = { room: { ...roomSize({ outline }), height }, photos: photos.map(toRequestPhoto), outline, analysis, measurements: [...measurements] }
     const generated = await run(previous, (signal) => generateRoom(request, signal))
     if (!generated) return
-    const error = useLayoutStore.getState().importRooms(generatedScene(room, generated, measurements))
+    const error = useLayoutStore.getState().importRooms(generatedScene({ name, height, outline }, generated, measurements))
     if (error) return setStep({ ...previous, error })
     onDone(useLayoutStore.getState().scene)
   }
@@ -74,17 +91,24 @@ export function usePhotoRoom(onDone: (scene: Scene) => void): PhotoRoom {
     const request = { room: { length, width, height }, photos: photos.map(toRequestPhoto) }
     const analysis = await run({ type: 'photos' }, (signal) => analyzePhotos(request, signal))
     if (!analysis) return
-    const fields = measurementFields(analysis)
-    if (fields.length === 0) return generate(draft, photos, analysis, [])
-    setStep({ type: 'measurements', analysis, fields })
+    const estimate = estimatedOutline(analysis.shape, room.data)
+    setShape({ estimate, outline: estimate ?? rectangleOutline(length, width) })
+    setStep({ type: 'shape', analysis })
   }
 
   return {
     step,
+    shape,
+    reshape: (outline) => setShape((current) => current && { ...current, outline }),
     analyze,
+    confirmShape: async (draft, photos, analysis) => {
+      const fields = measurementFields(analysis)
+      if (fields.length === 0) return generate(draft, photos, analysis, [])
+      setStep({ type: 'measurements', analysis, fields })
+    },
     generate,
     cancel: () => callRef.current?.abort(),
-    back: () => setStep({ type: 'photos' }),
+    back: () => setStep((current) => (current.type === 'measurements' ? { type: 'shape', analysis: current.analysis } : { type: 'photos' })),
   }
 }
 

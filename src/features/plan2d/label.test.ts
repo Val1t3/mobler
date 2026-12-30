@@ -2,7 +2,16 @@ import { hostSegment } from '@/domain/geometry/openings'
 import type { Opening } from '@/domain/opening'
 import { rectangleOutline } from '@/domain/room'
 import type { Wall } from '@/domain/wall'
-import { fitLabel, openingLabel, wallLabel } from './label'
+import { draftLabel, fitLabel, openingLabel, wallLabel } from './label'
+
+describe('labels of the outline', () => {
+  it('gives each wall being drawn its angle with the one before', () => {
+    const line: [number, number][] = [[0, 0], [100, 0], [100, 80], [100, 80]]
+    expect(draftLabel(line, 0, 10, 'metric')).toEqual({ text: '100 cm', x: 50, y: -10, rotation: 0 })
+    expect(draftLabel(line, 1, 10, 'metric')?.text).toBe('80 cm · 90°')
+    expect(draftLabel(line, 2, 10, 'metric')).toBeUndefined()
+  })
+})
 
 describe('fitLabel', () => {
   it('keeps a name that fits', () => {

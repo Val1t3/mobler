@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useUiStore } from '@/store/ui-store'
 import { WithTooltip } from './WithTooltip'
 
 const onClick = vi.fn()
@@ -27,6 +28,16 @@ describe('WithTooltip', () => {
   it('shows after the pointer has rested on the button', async () => {
     await userEvent.hover(renderButton())
     expect(await screen.findByRole('tooltip')).toBeInTheDocument()
+  })
+
+  it('goes away at once while a piece is dragged from the catalog, and leaves Escape to the page', async () => {
+    renderButton()
+    await userEvent.tab()
+    await screen.findByRole('tooltip')
+    act(() => useUiStore.getState().startCatalogDrag({ template: 0 }))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true)
+    act(() => useUiStore.getState().endCatalogDrag())
   })
 
   it('stays closed on a click, which still reaches the button', async () => {

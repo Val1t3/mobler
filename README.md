@@ -4,7 +4,7 @@ Lay out your apartment the way you would in The Sims' build mode.
 
 mobler rebuilds your home from your measurements and photos. You then move your furniture around to try out new layouts, on a top-down 2D plan or in a 3D view.
 
-> **Project status:** as many rectangular rooms as you want, shown one at a time. Create one from its measurements, or let Claude rebuild one from photos, draw interior walls, place windows and doors, drag furniture from the catalog, and see the result on the plan and in 3D. Lengths are shown in centimeters or in feet and inches. The rooms are saved in the browser, and can be exported and imported as one JSON file.
+> **Project status:** as many rooms as you want, of any shape, shown one at a time. Create one from its measurements, reshape it or draw its walls, or let Claude rebuild one from photos, draw interior walls, place windows and doors, drag furniture from the catalog, and see the result on the plan and in 3D. Lengths are shown in centimeters or in feet and inches. The rooms are saved in the browser, and can be exported and imported as one JSON file.
 
 ## Requirements
 
@@ -18,6 +18,16 @@ bun install
 bun run dev          # http://localhost:5173
 ```
 
+## Rooms of any shape
+
+A new room is a rectangle. On the plan, click one of its walls, then:
+
+- drag the wall, or one of the handles on the corners of the room;
+- **Add a corner** splits the wall in two: a room with five walls, or an L with one more corner and a drag. **Remove corner** does the opposite;
+- type the length of the wall and its angle with the previous one in the panel on the right.
+
+**Room shape**, above the plan, draws all the walls again, one click per corner. The walls around the room are straight: use an interior wall for a curve.
+
 ## Several rooms
 
 **New room** adds a room next to the ones you have. Click the name of the current room, at the top of the page, to see them all: open one, rename it or delete it. Each room has its own furniture catalog and its own undo steps.
@@ -26,7 +36,7 @@ bun run dev          # http://localhost:5173
 
 ## A room from photos
 
-**New room → From photos** takes 1 to 8 photos and the dimensions of the room. Claude lists what it sees and asks for a few measurements, then places the furniture, the windows and the doors. Check the result: it is an estimate, except for what you measured.
+**New room → From photos** takes 1 to 8 photos and the dimensions of the room. Claude lists what it sees and draws the shape of the room, a rectangle unless the photos show something else. You confirm that shape, or correct it on the drawing. Claude then asks for a few measurements, and places the furniture, the windows and the doors. Check the result: it is an estimate, except for what you measured.
 
 It works only on a local server (`bun run dev` or `bun run preview`), which runs the `claude` command with your own subscription, without any API key. The photos are reduced and their metadata removed in the browser, then sent to Anthropic; mobler does not keep them.
 

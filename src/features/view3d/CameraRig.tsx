@@ -1,6 +1,8 @@
 import { OrbitControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useEffectEvent, useRef, type ComponentRef } from 'react'
+import type { Room } from '@/domain/room'
+import { useLayoutStore } from '@/store/layout-store'
 import { CAMERA_LIMITS, fitCamera } from './geometry'
 
 /** Rounding of the orbit controls, in meters: below it, the camera has not moved. */
@@ -8,12 +10,13 @@ const MOVE_TOLERANCE = 0.001
 
 /**
  * The orbit camera: drag to turn, Shift or right-click and drag to pan over the floor, wheel
- * to zoom. It frames the room again when its size or `fitRequest` (the Recenter button)
- * changes, and when the view changes shape while the user has not moved the camera; in
+ * to zoom. It frames the room again when `fitRequest` changes (the Recenter button, new dimensions), and
+ * when the room or the view changes shape while the user has not moved the camera, once the drag is over; in
  * between, its position is view state, local to the 3D view.
  */
-export function CameraRig({ length, width, height, fitRequest }: { length: number; width: number; height: number; fitRequest: number }) {
+export function CameraRig({ room, fitRequest }: { room: Pick<Room, 'outline' | 'height'>; fitRequest: number }) {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null)
+  const reshaping = useLayoutStore((s) => s.gestureStart !== null)
   const get = useThree((s) => s.get)
   const aspect = useThree((s) => s.size.width / s.size.height)
   /** The last framing applied, to tell whether the user has moved the camera since. */
@@ -22,7 +25,7 @@ export function CameraRig({ length, width, height, fitRequest }: { length: numbe
   const fit = useEffectEvent(() => {
     const controls = controlsRef.current
     if (!controls) return
-    const fitted = fitCamera({ length, width, height }, aspect)
+    const fitted = fitCamera(room, aspect)
     const { position, target } = fitted
     fittedRef.current = fitted
     controls.object.position.copy(position)
@@ -40,8 +43,10 @@ export function CameraRig({ length, width, height, fitRequest }: { length: numbe
     if (!moved) fit()
   })
 
-  useEffect(() => fit(), [length, width, height, fitRequest])
-  useEffect(() => fitUnlessMoved(), [aspect])
+  useEffect(() => fit(), [fitRequest])
+  useEffect(() => {
+    if (!reshaping) fitUnlessMoved()
+  }, [aspect, room.outline, room.height, reshaping])
 
   return (
     <OrbitControls

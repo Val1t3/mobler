@@ -1,6 +1,5 @@
 import { Canvas } from '@react-three/fiber'
 import { Fragment, useMemo, useState } from 'react'
-import { roomSize } from '@/domain/room'
 import { useLayoutStore } from '@/store/layout-store'
 import { selectBuildableOpenings, selectHostSegments, selectInstances, selectIssues, selectModels, selectRoom } from '@/store/selectors'
 import { useUiStore } from '@/store/ui-store'
@@ -35,7 +34,6 @@ export function View3D() {
   const colors = useSceneColors()
   const [available] = useState(isWebglAvailable)
 
-  const { length, width } = roomSize(room)
   const modelsById = useMemo(() => new Map(models.map((m) => [m.id, m])), [models])
 
   const renderOpenings = (host: string) => {
@@ -63,8 +61,8 @@ export function View3D() {
         camera={{ fov: CAMERA_FOV, near: 0.05, far: 300 }}
         onPointerMissed={onPointerMissed}
       >
-        <CameraRig length={length} width={width} height={room.height} fitRequest={fitRequest} />
-        <Lights room={{ length, width, height: room.height }} colors={colors} />
+        <CameraRig room={room} fitRequest={fitRequest} />
+        <Lights room={room} colors={colors} />
         <Room3D room={room} openings={openings} renderOpenings={renderOpenings} colors={colors} />
         {room.walls.map((wall) => (
           <Fragment key={wall.id}>

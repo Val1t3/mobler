@@ -4,7 +4,6 @@ import { CATEGORIES } from '@/domain/catalog'
 import { FURNITURE_LIMITS } from '@/domain/furniture-model'
 import { furnitureBox } from '@/domain/geometry/furniture'
 import { TIGHT_CLEARANCE, wallClearances } from '@/domain/geometry/stats'
-import { roomSize } from '@/domain/room'
 import { parseNumberInput } from '@/lib/format'
 import { LENGTH_NOTES, UNIT_LABELS, formatLengthValue, formatMessage, formatSize } from '@/lib/units'
 import { cn } from '@/lib/utils'
@@ -42,7 +41,7 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
   const layout = () => useLayoutStore.getState()
   const place = (input: Record<string, number>) => setError(layout().positionInstance(instance.id, input))
   const edit = (input: Record<string, unknown>) => setError(layout().updateModel(model.id, input))
-  const gaps = wallClearances(furnitureBox(instance, model), roomSize(room))
+  const gaps = wallClearances(furnitureBox(instance, model), room.outline)
   const distances = [
     ['left', gaps.left],
     ['right', gaps.right],
@@ -92,7 +91,9 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
           <span key={side}>
             {k > 0 && ' · '}
             {side}{' '}
-            <b className={cn('tabular-nums', gap >= 1 && gap < TIGHT_CLEARANCE && 'text-warn')}>{formatLengthValue(Math.max(0, gap), units, { whole: true })}</b>
+            <b className={cn('tabular-nums', gap !== undefined && gap >= 1 && gap < TIGHT_CLEARANCE && 'text-warn')}>
+              {gap === undefined ? '–' : formatLengthValue(Math.max(0, gap), units, { whole: true })}
+            </b>
           </span>
         ))}
       </p>

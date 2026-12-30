@@ -2,38 +2,23 @@ import { FALLBACK_COLOR, safeColor } from '@/lib/color'
 import { createId } from '@/lib/ids'
 import { CATEGORIES, emptyScene } from './catalog'
 import { FURNITURE_LIMITS, FurnitureModelSchema, type FurnitureModel } from './furniture-model'
-import { furnitureBox } from './geometry/furniture'
-import { clamp, round1 } from './geometry/math'
-import type { Instance } from './instance'
-import { OPENING_LIMITS, type Opening, type RoomSide } from './opening'
+import { fitInRoom } from './geometry/collision'
+import { clamp, round1, type Point } from './geometry/math'
+import { hostSegment, nearestHost, positionAlong } from './geometry/openings'
+import { MIN_OPENING_WIDTH, OPENING_LIMITS, roomSide, type Opening } from './opening'
 import { measurementId, type Dimension, type GeneratedRoom, type Measurement } from './photo-room'
-import type { Room } from './room'
+import { roomSize, type Room } from './room'
 import type { Scene } from './scene'
 import { HALF_WALL_HEIGHT, WALL_LIMITS, type Wall } from './wall'
 
 type GeneratedFurniture = GeneratedRoom['furniture'][number]
 type GeneratedOpening = GeneratedRoom['windows'][number] | GeneratedRoom['doors'][number]
-type RoomWall = GeneratedOpening['wall']
-type RoomDimensions = Pick<Room, 'name' | 'height'> & { length: number; width: number }
+type RoomShell = Pick<Room, 'name' | 'height' | 'outline'>
 
 /** The value the user measured for an item, if any. */
 type Measured = (key: string, dimension: Dimension) => number | undefined
 
-/**
- * The sides of the room run clockwise, so the bottom and the left ones start from the far end
- * of what Claude measures from (the left end or the top end of a wall).
- */
-const SIDES: Readonly<Record<RoomWall, { host: RoomSide; reversed: boolean }>> = {
-  top: { host: 'e0', reversed: false },
-  right: { host: 'e1', reversed: false },
-  bottom: { host: 'e2', reversed: true },
-  left: { host: 'e3', reversed: true },
-}
-
 const within = (value: number, { min, max }: { min: number; max: number }) => round1(clamp(value, min, max))
-
-/** Keeps a coordinate far enough from both walls; a piece larger than the room is centered. */
-const keepInside = (center: number, half: number, length: number) => (half * 2 > length ? length / 2 : clamp(center, half, length - half))
 
 function toModel(piece: GeneratedFurniture, measured: Measured): FurnitureModel {
   const size = (dimension: 'width' | 'depth' | 'height') =>
@@ -54,43 +39,36 @@ function toModel(piece: GeneratedFurniture, measured: Measured): FurnitureModel 
   })
 }
 
-/** A copy of a piece, moved inside the room if it goes past a wall. */
-function toInstance(placement: GeneratedFurniture['placements'][number], model: FurnitureModel, room: RoomDimensions): Instance {
-  const box = furnitureBox(placement, model)
-  return {
-    id: createId('i'),
-    modelId: model.id,
-    x: round1(keepInside(placement.x, (box.x2 - box.x1) / 2, room.length)),
-    y: round1(keepInside(placement.y, (box.y2 - box.y1) / 2, room.width)),
-    rotation: placement.rotation,
-  }
-}
-
 /** What a window and a door share. An estimated height is lowered under the ceiling; a measured one is kept, and reported if it is too high. */
-function openingBase(opening: GeneratedOpening, sill: number, measured: Measured, room: RoomDimensions) {
-  const { host, reversed } = SIDES[opening.wall]
-  const wallLength = host === 'e0' || host === 'e2' ? room.length : room.width
+function openingBase(opening: GeneratedOpening, sill: number, measured: Measured, room: RoomShell) {
+  const at: Point = [opening.x, opening.y]
+  const { outline } = room
+  const shell = { outline, walls: [] }
+  const named = hostSegment(shell, roomSide(opening.wall - 1))
+  // A wall that does not exist, or too short for any opening: the closest one.
+  const wall = named && named.length >= MIN_OPENING_WIDTH ? undefined : nearestHost(shell, at, Infinity)
+  const host = wall?.host ?? roomSide(opening.wall - 1)
+  const segment = wall ? hostSegment(shell, host) : named
   return {
     id: createId('o'),
     host,
-    position: round1(reversed ? wallLength - opening.offset : opening.offset),
+    position: segment ? round1(positionAlong(segment, at)) : 0,
     width: within(measured(opening.key, 'width') ?? opening.width, OPENING_LIMITS.width),
     height: within(measured(opening.key, 'height') ?? Math.min(opening.height, room.height - sill), OPENING_LIMITS.height),
   }
 }
 
-function toWindow(window: GeneratedRoom['windows'][number], measured: Measured, room: RoomDimensions): Opening {
+function toWindow(window: GeneratedRoom['windows'][number], measured: Measured, room: RoomShell): Opening {
   const sill = within(measured(window.key, 'sill') ?? window.sill, OPENING_LIMITS.sill)
   return { ...openingBase(window, sill, measured, room), type: 'window', sill }
 }
 
-function toDoor(door: GeneratedRoom['doors'][number], measured: Measured, room: RoomDimensions): Opening {
-  const hingeAtStart = (door.hinge === 'near') !== SIDES[door.wall].reversed
+function toDoor(door: GeneratedRoom['doors'][number], measured: Measured, room: RoomShell): Opening {
   return {
     ...openingBase(door, 0, measured, room),
     type: 'door',
     sill: 0,
-    hinge: hingeAtStart ? 'start' : 'end',
+    hinge: door.hinge,
     // Going clockwise around the room, its inside is on the right.
     swing: door.opensInward ? 'right' : 'left',
   }
@@ -107,27 +85,28 @@ const toWall = ({ x1, y1, x2, y2, thickness, type }: GeneratedRoom['walls'][numb
 })
 
 /**
- * The scene of a room generated from photos. The dimensions of the room and the measurements
+ * The scene of a room generated from photos. The shape of the room and the measurements
  * are the user's: they replace whatever Claude answered. The scene is not valid yet (a wall may
  * leave the room, a window its wall): it enters the store through `importRooms`, whose parser
  * (`parseScene`) repairs these.
  */
-export function generatedScene(room: RoomDimensions, generated: GeneratedRoom, measurements: readonly Measurement[]): Scene {
+export function generatedScene(room: RoomShell, generated: GeneratedRoom, measurements: readonly Measurement[]): Scene {
   const values = new Map(measurements.map((m) => [measurementId(m), m.value]))
   const measured: Measured = (itemKey, dimension) => values.get(measurementId({ itemKey, dimension }))
-  const scene = emptyScene(room)
+  const scene = emptyScene({ ...room, ...roomSize(room) })
   const furniture = generated.furniture.map((piece) => ({ piece, model: toModel(piece, measured) }))
   return {
     ...scene,
     room: {
       ...scene.room,
+      outline: room.outline,
       walls: generated.walls.map(toWall),
       openings: [...generated.windows.map((w) => toWindow(w, measured, room)), ...generated.doors.map((d) => toDoor(d, measured, room))],
     },
     models: furniture.map(({ model }) => model),
     layouts: scene.layouts.map((layout) => ({
       ...layout,
-      instances: furniture.flatMap(({ piece, model }) => piece.placements.map((p) => toInstance(p, model, room))),
+      instances: furniture.flatMap(({ piece, model }) => piece.placements.map((p) => ({ ...fitInRoom({ ...p, x: round1(p.x), y: round1(p.y) }, model, room.outline), id: createId('i'), modelId: model.id }))),
     })),
   }
 }

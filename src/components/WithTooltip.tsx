@@ -1,5 +1,6 @@
 import type { FocusEvent, ReactElement } from 'react'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { useUiStore } from '@/store/ui-store'
 
 /** How long the pointer rests on a control before its tooltip shows, in ms. Keyboard focus shows it at once. */
 const TOOLTIP_DELAY = 400
@@ -18,15 +19,19 @@ function keepClosedUnlessVisible(e: FocusEvent<HTMLElement>) {
 
 /** A themed tooltip around a button, shown on hover and on keyboard focus (the native `title` only does the former). */
 export function WithTooltip({ tooltip, children }: WithTooltipProps) {
+  // An open tooltip keeps Escape for itself, which must cancel the drag of a piece from the catalog.
+  const dragging = useUiStore((s) => s.catalogDrag !== null)
   return (
     <TooltipProvider delayDuration={TOOLTIP_DELAY}>
       <Tooltip>
         <TooltipTrigger asChild onFocus={keepClosedUnlessVisible}>
           {children}
         </TooltipTrigger>
-        <TooltipContent side="bottom" sideOffset={6}>
-          {tooltip}
-        </TooltipContent>
+        {!dragging && (
+          <TooltipContent side="bottom" sideOffset={6}>
+            {tooltip}
+          </TooltipContent>
+        )}
       </Tooltip>
     </TooltipProvider>
   )

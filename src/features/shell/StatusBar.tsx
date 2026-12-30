@@ -1,6 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
 import { floorArea } from '@/domain/geometry/stats'
-import { roomSize } from '@/domain/room'
 import { formatArea } from '@/lib/units'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout-store'
@@ -34,7 +33,7 @@ export function StatusBar() {
   const windows = useLayoutStore((s) => selectRoom(s).openings.filter((o) => o.type === 'window').length)
   const doors = useLayoutStore((s) => selectRoom(s).openings.filter((o) => o.type === 'door').length)
   const free = useLayoutStore(selectFreeFloorArea)
-  const area = useLayoutStore((s) => floorArea(roomSize(selectRoom(s))))
+  const area = useLayoutStore((s) => floorArea(selectRoom(s).outline))
   const units = useUnits()
   const flash = useUiStore((s) => s.flash)
 

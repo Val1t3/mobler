@@ -1,7 +1,10 @@
 import { effectiveBulge, wallMiddle } from '@/domain/geometry/walls'
+import { distance, type Point } from '@/domain/geometry/math'
 import { hostPoint, type HostSegment } from '@/domain/geometry/openings'
+import { interiorAngle } from '@/domain/geometry/outline'
 import type { Opening } from '@/domain/opening'
 import type { Wall } from '@/domain/wall'
+import { textRotation, type PlanLabel } from '@/lib/outline-text'
 import { formatLength, formatLengthValue, type Units } from '@/lib/units'
 
 /** Average width of one character of the label, in screen pixels (12 px bold Nunito). */
@@ -15,21 +18,6 @@ export function fitLabel(name: string, widthPx: number): string {
   const chars = Math.floor((widthPx - 8) / CHAR_WIDTH)
   if (name.length <= chars) return name
   return chars > 3 ? `${name.slice(0, chars - 1)}…` : ''
-}
-
-/** A text on the plan, centered on x, y (world cm). */
-interface PlanLabel {
-  text: string
-  x: number
-  y: number
-  rotation: number
-}
-
-/** Rotation in degrees of a text written along `dx, dy`, never upside down. */
-function textRotation(dx: number, dy: number): number {
-  const rotation = (Math.atan2(dy, dx) * 180) / Math.PI
-  if (rotation > 90) return rotation - 180
-  return rotation <= -90 ? rotation + 180 : rotation
 }
 
 /** Distance from the wall to the dimensions of a window or door, in screen pixels. */
@@ -59,6 +47,23 @@ export function wallLabel(wall: Wall, offset: number, units: Units): PlanLabel {
     text: `${formatLength(length, units, { whole: true })}${bulge ? ` · bulge ${formatLengthValue(Math.abs(bulge), units, { whole: true })}` : ''}`,
     x: mx - (dy / length) * away,
     y: my + (dx / length) * away,
+    rotation: textRotation(dx, dy),
+  }
+}
+
+/** The length of the wall from point `k` to the next one of an outline being drawn, with its angle to the wall before it; undefined while it has none. */
+export function draftLabel(line: readonly Point[], k: number, offset: number, units: Units): PlanLabel | undefined {
+  const [a, b] = [line[k], line[k + 1]]
+  const length = distance(a, b)
+  if (length < 1) return undefined
+  // Nobody knows yet which side is the inside: the angle is the smaller one.
+  const inside = k > 0 ? interiorAngle(line.slice(k - 1, k + 2), 1) : undefined
+  const angle = inside === undefined ? '' : ` · ${Math.round(Math.min(inside, 360 - inside))}°`
+  const [dx, dy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
+  return {
+    text: formatLength(length, units) + angle,
+    x: (a[0] + b[0]) / 2 + dy * offset,
+    y: (a[1] + b[1]) / 2 - dx * offset,
     rotation: textRotation(dx, dy),
   }
 }

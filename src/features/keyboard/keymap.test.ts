@@ -50,6 +50,26 @@ describe('resolveShortcut', () => {
     expect(resolveShortcut(press('x'), selected)).toBeUndefined()
   })
 
+  it('moves the sides and corners of the room, but only removes a corner', () => {
+    for (const kind of ['side', 'corner'] as const) {
+      expect(resolveShortcut(press('ArrowUp'), { selected: kind })).toEqual({ type: 'nudge', dx: 0, dy: -1, large: false })
+      expect(resolveShortcut(press('d', { ctrlKey: true }), { selected: kind })).toBeUndefined()
+      expect(resolveShortcut(press('r'), { selected: kind })).toBeUndefined()
+    }
+    expect(resolveShortcut(press('Delete'), { selected: 'corner' })).toEqual({ type: 'remove' })
+    expect(resolveShortcut(press('Delete'), { selected: 'side' })).toBeUndefined()
+  })
+
+  it('edits the outline of the room while it is being drawn', () => {
+    const drawing = { drawing: true }
+    expect(resolveShortcut(press('Backspace'), drawing)).toEqual({ type: 'remove-outline-corner' })
+    expect(resolveShortcut(press('z', { metaKey: true }), drawing)).toEqual({ type: 'remove-outline-corner' })
+    expect(resolveShortcut(press('Enter'), drawing)).toEqual({ type: 'close-outline' })
+    expect(resolveShortcut(press('Escape'), drawing)).toEqual({ type: 'escape' })
+    expect(resolveShortcut(press('Enter'), nothing)).toBeUndefined()
+    expect(resolveShortcut(press('Enter'), { ...drawing, onControl: true })).toBeUndefined()
+  })
+
   it.each(['wall', 'opening'] as const)('moves, duplicates and removes the selected %s, but does not rotate it', (kind) => {
     const context = { selected: kind }
     expect(resolveShortcut(press('ArrowUp'), context)).toEqual({ type: 'nudge', dx: 0, dy: -1, large: false })

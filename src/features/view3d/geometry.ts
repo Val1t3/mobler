@@ -1,12 +1,13 @@
-import { BoxGeometry, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Matrix4, Path, Shape, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Matrix4, Path, Shape, Vector2, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { FurnitureModel } from '@/domain/furniture-model'
 import { seatDepthOf } from '@/domain/geometry/furniture'
 import { clamp, distance, type Point } from '@/domain/geometry/math'
 import type { HostSegment } from '@/domain/geometry/openings'
+import { OUTER_WALL_THICKNESS, outlineBox, outwardNormal, sideEnds, sideMiters, type Outline } from '@/domain/geometry/outline'
 import { wallHeight, wallSides } from '@/domain/geometry/walls'
-import { ROOM_SIDES, type Opening, type RoomSide } from '@/domain/opening'
-import { OUTER_WALL_THICKNESS, rectangleOutline } from '@/domain/room'
+import { roomSide, type Opening, type RoomSide } from '@/domain/opening'
+import type { Room } from '@/domain/room'
 import type { Wall } from '@/domain/wall'
 
 /*
@@ -112,22 +113,36 @@ interface Slab {
   /** Where its two faces stand across the segment, in cm (see HostSegment). */
   faces: readonly [from: number, to: number]
   height: number
-  /** How far it goes past both ends of the segment, in cm. */
-  overhang?: number
+  /** How far its first face goes past each end of the segment, in cm, to join other walls; negative to stop short of it. */
+  miters?: { start: number; end: number }
 }
 
 /** A straight wall standing on the floor, with the holes of its windows and doors. */
-function slabGeometry({ a, b, faces: [from, to], height, overhang = 0 }: Slab, openings: readonly Hole[]): BufferGeometry {
+function slabGeometry({ a, b, faces: [from, to], height, miters }: Slab, openings: readonly Hole[]): BufferGeometry {
   const trace = (path: Path, x1: number, y1: number, x2: number, y2: number) =>
     path.moveTo(x1, y1).lineTo(x2, y1).lineTo(x2, y2).lineTo(x1, y2).closePath()
   const face = new Shape()
-  trace(face, -overhang * CM, 0, (distance(a, b) + overhang) * CM, height * CM)
-  for (const { x1, y1, x2, y2 } of openings.map(holeBounds)) {
+  const length = distance(a, b) * CM
+  trace(face, 0, 0, length, height * CM)
+  const holes = openings.map(holeBounds)
+  for (const { x1, y1, x2, y2 } of holes) {
     const hole = new Path()
     trace(hole, x1, y1, x2, y2)
     face.holes.push(hole)
   }
   const geometry = new ExtrudeGeometry(face, { depth: (to - from) * CM, bevelEnabled: false })
+  if (miters) {
+    const position = geometry.getAttribute('position')
+    // A face cut short stops before its holes.
+    const start = Math.max(miters.start * CM, -Math.min(length, ...holes.map((h) => h.x1)) / 2)
+    const end = Math.max(miters.end * CM, -Math.min(length, ...holes.map((h) => length - h.x2)) / 2)
+    for (let k = 0; k < position.count; k++) {
+      if (position.getZ(k) > 1e-6) continue
+      if (position.getX(k) < 1e-6) position.setX(k, -start)
+      else if (position.getX(k) > length - 1e-6) position.setX(k, length + end)
+    }
+    geometry.computeVertexNormals()
+  }
   geometry.translate(0, 0, from * CM)
   return placeAlong(geometry, a, b)
 }
@@ -140,33 +155,41 @@ export function panelGeometry(opening: Hole & Pick<Opening, 'type'>, { a, b, fac
   return placeAlong(geometry, a, b)
 }
 
-/** One of the four outer walls: its inner edge on the plan, in cm, and the direction it faces outwards. */
+/** One of the outer walls: its inner edge on the plan, in cm, and the direction it faces outwards. */
 export interface OuterWall {
   id: RoomSide
   a: Point
   b: Point
   /** Unit vector on the plan, pointing out of the room. */
   normal: Point
+  /** How far its outer face goes past `a` and `b`, in cm (see sideMiters). */
+  miters: { start: number; end: number }
 }
 
 /** The outer walls of a room, from its clockwise outline. */
-export function outerWalls(outline: readonly Point[]): OuterWall[] {
-  return ROOM_SIDES.map((id, k) => {
-    const a = outline[k]
-    const b = outline[(k + 1) % outline.length]
-    const length = distance(a, b)
-    return { id, a, b, normal: [(b[1] - a[1]) / length, (a[0] - b[0]) / length] }
+export function outerWalls(outline: Outline): OuterWall[] {
+  return outline.map((_, k) => {
+    const [a, b] = sideEnds(outline, k)
+    return { id: roomSide(k), a, b, normal: outwardNormal(outline, k), miters: sideMiters(outline, k) }
   })
+}
+
+/** Thickness of the floor slab, in cm. */
+const FLOOR_THICKNESS = 4
+
+/** The floor of a room, in meters: its top is at the level 0, with texture coordinates in meters. */
+export function floorGeometry(outline: Outline): BufferGeometry {
+  const shape = new Shape(outline.map(([x, y]) => new Vector2(x * CM, y * CM)))
+  // Laid flat, the plan's y goes to z and the extrusion downwards.
+  return new ExtrudeGeometry(shape, { depth: FLOOR_THICKNESS * CM, bevelEnabled: false }).rotateX(Math.PI / 2)
 }
 
 /**
  * An outer wall, in meters and in room coordinates, `height` cm high. It stands outside the
- * room, pierced by its windows and doors; the top and bottom walls also fill the corners, so that no two walls overlap.
+ * room, pierced by its windows and doors, and joins its neighbors along the bisector of the corner.
  */
-export function outerWallGeometry({ id, a, b }: Omit<OuterWall, 'normal'>, height: number, openings: readonly Hole[] = []): BufferGeometry {
-  const t = OUTER_WALL_THICKNESS
-  const overhang = id === 'e0' || id === 'e2' ? t : 0
-  return slabGeometry({ a, b, faces: [-t, 0], height, overhang }, openings)
+export function outerWallGeometry({ a, b, miters }: Pick<OuterWall, 'a' | 'b' | 'miters'>, height: number, openings: readonly Hole[] = []): BufferGeometry {
+  return slabGeometry({ a, b, faces: [-OUTER_WALL_THICKNESS, 0], height, miters }, openings)
 }
 
 /**
@@ -225,11 +248,12 @@ const DEFAULT_POLAR = 0.9
 const FIT_MARGIN = 0.92
 
 /**
- * The default camera of a room, given in cm, in meters: from above one of its corners, far
+ * The default camera of a room, given in cm, in meters: from above its bottom right, far
  * enough to see its floor and its uncut walls, within CAMERA_LIMITS. `aspect` is the view's width over its height.
  */
-export function fitCamera(room: { length: number; width: number; height: number }, aspect: number): { position: Vector3; target: Vector3 } {
-  const target = new Vector3(...toScene(room.length / 2, room.width / 2, 30))
+export function fitCamera(room: Pick<Room, 'outline' | 'height'>, aspect: number): { position: Vector3; target: Vector3 } {
+  const { x1, y1, x2, y2 } = outlineBox(room.outline)
+  const target = new Vector3(...toScene((x1 + x2) / 2, (y1 + y2) / 2, 30))
   const direction = new Vector3(
     Math.sin(DEFAULT_POLAR) * Math.cos(DEFAULT_AZIMUTH),
     Math.cos(DEFAULT_POLAR),
@@ -239,11 +263,10 @@ export function fitCamera(room: { length: number; width: number; height: number 
   const up = direction.clone().cross(right)
   const tanY = Math.tan((CAMERA_FOV / 2) * DEG_TO_RAD) * FIT_MARGIN
   const tanX = tanY * aspect
-  const outline = rectangleOutline(room.length, room.width)
   const view = direction.clone().negate()
-  const uncutWalls = outerWalls(outline).filter((wall) => !hidesRoom(wall.normal, view))
+  const uncutWalls = outerWalls(room.outline).filter((wall) => !hidesRoom(wall.normal, view))
   const corners = [
-    ...outline.map(([x, y]) => toScene(x, y)),
+    ...room.outline.map(([x, y]) => toScene(x, y)),
     ...uncutWalls.flatMap(({ a, b }) => [a, b]).map(([x, y]) => toScene(x, y, room.height)),
   ]
   // Distance from which each corner is inside the view: the ones near the camera need more.
@@ -251,7 +274,7 @@ export function fitCamera(room: { length: number; width: number; height: number 
     const corner = new Vector3(...point).sub(target)
     return corner.dot(direction) + Math.max(Math.abs(corner.dot(right)) / tanX, Math.abs(corner.dot(up)) / tanY)
   })
-  const side = Math.max(room.length, room.width) * CM
+  const side = Math.max(x2 - x1, y2 - y1) * CM
   // Leaves some air around the room when its corners would allow a closer view.
   const comfortable = (side * 1.45 + 1.8) / Math.min(1, aspect)
   const distanceToTarget = clamp(Math.max(comfortable, ...cornerDistances), CAMERA_LIMITS.distance.min, CAMERA_LIMITS.distance.max)

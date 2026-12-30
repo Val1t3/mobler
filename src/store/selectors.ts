@@ -187,7 +187,7 @@ export const selectDoorBlockers =
   }
 
 const issuesOf = memoizeLast((instances: readonly Instance[], models: readonly FurnitureModel[], room: Room) =>
-  computeIssues({ instances, models, room: roomSize(room), obstacles: wallObstaclesOf(room.walls), doorways: doorwaysOf(room) }),
+  computeIssues({ instances, models, outline: room.outline, obstacles: wallObstaclesOf(room.walls), doorways: doorwaysOf(room) }),
 )
 
 /** Problems of the furniture in the current layout, by instance id (out of the room, overlapping furniture or a wall, in the way of a door). */
@@ -213,7 +213,7 @@ export const selectPlacedCopies =
 
 /** Floor area not covered by the furniture of the current layout, in cm². */
 export const selectFreeFloorArea = (s: SceneState): number =>
-  freeFloorArea(roomSize(s.scene.room), selectInstances(s), s.scene.models)
+  freeFloorArea(s.scene.room.outline, selectInstances(s), s.scene.models)
 
 /** True if the selected item still exists in the scene (after an undo, a removal or an import). */
 export function selectionExists(scene: Scene, selection: Selection): boolean {
@@ -224,8 +224,11 @@ export function selectionExists(scene: Scene, selection: Selection): boolean {
       return scene.room.walls.some((w) => w.id === selection.id)
     case 'opening':
       return scene.room.openings.some((o) => o.id === selection.id)
+    case 'side':
+    case 'corner':
+      return selection.index < scene.room.outline.length
     default: {
-      const unknown: never = selection.kind
+      const unknown: never = selection
       return unknown
     }
   }
