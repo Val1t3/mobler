@@ -22,8 +22,11 @@ export function RoomDialog({ returnFocus }: { returnFocus: ReturnFocusHandlers }
   const photoRoom = usePhotoRoom((scene, { simple, error }) => {
     closeDialog()
     const placed = pluralize(currentLayoutOf(scene).instances.length, 'piece')
-    const kept = simple > 0 ? ` ${pluralize(simple, 'new piece keeps', 'new pieces keep')} a simple shape${error ? `: ${error}` : '.'}` : ''
-    useUiStore.getState().showFlash(`${placed} placed from your photos: check the positions and the sizes.${kept}`)
+    const kept = simple > 0 && `${pluralize(simple, 'new piece keeps', 'new pieces keep')} a simple shape`
+    const { showFlash, showNotice } = useUiStore.getState()
+    showFlash(`${placed} placed from your photos: check the positions and the sizes.${kept && !error ? ` ${kept}.` : ''}`)
+    // The user may be looking away after such a wait. The message names the room, since it stays when another one is shown.
+    if (kept && error) showNotice(`“${scene.room.name}”: ${kept}. ${error}`)
   })
   const working = ['analyzing', 'generating', 'detailing'].includes(photoRoom.step.type)
 

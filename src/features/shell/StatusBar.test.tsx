@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { FurnitureModel } from '@/domain/furniture-model'
 import type { Scene } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
@@ -78,10 +79,24 @@ describe('StatusBar', () => {
     vi.useFakeTimers()
     render(<StatusBar />)
     act(() => useUiStore.getState().showFlash('Too big'))
-    expect(screen.getByRole('status')).toHaveTextContent('Too big')
+    expect(screen.getByRole('status', { name: 'Last action' })).toHaveTextContent('Too big')
     act(() => vi.advanceTimersByTime(4900))
-    expect(screen.getByRole('status')).toHaveTextContent('Too big')
+    expect(screen.getByRole('status', { name: 'Last action' })).toHaveTextContent('Too big')
     act(() => vi.advanceTimersByTime(100))
-    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(screen.getByRole('status', { name: 'Last action' })).toBeEmptyDOMElement()
+  })
+
+  it('keeps a notice until the user closes it, whatever else is shown', async () => {
+    const notice = () => screen.getByRole('status', { name: 'Notice' })
+    vi.useFakeTimers()
+    render(<StatusBar />)
+    act(() => useUiStore.getState().showNotice('Claude failed'))
+    act(() => useUiStore.getState().showFlash('Too big'))
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(notice()).toHaveTextContent('Claude failed')
+    expect(screen.getByRole('status', { name: 'Last action' })).toBeEmptyDOMElement()
+    vi.useRealTimers()
+    await userEvent.click(screen.getByRole('button', { name: 'Close the message' }))
+    expect(notice()).toBeEmptyDOMElement()
   })
 })

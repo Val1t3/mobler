@@ -238,3 +238,13 @@ describe('when another room is shown', () => {
     expect(useUiStore.getState().fitRequest).toBe(fitRequest + 1)
   })
 })
+
+describe('the notice', () => {
+  it('stays when another room is shown, until it is closed', () => {
+    useUiStore.getState().showNotice('Claude failed')
+    useLayoutStore.getState().createRoom({ name: 'Attic', length: 300, width: 280, height: 240 })
+    expect(useUiStore.getState().notice).toBe('Claude failed')
+    useUiStore.getState().closeNotice()
+    expect(useUiStore.getState().notice).toBeNull()
+  })
+})

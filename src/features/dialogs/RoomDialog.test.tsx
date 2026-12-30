@@ -330,7 +330,8 @@ describe('the details of the new furniture', () => {
     await generate(many(10), detail, async () => json({ error: 'Your Claude plan has reached its usage limit.' }, 502))
     await waitFor(() => expect(ui().dialog).toBeNull())
     expect(looks()).toEqual([...Array(8).fill(true), false, false])
-    expect(ui().flash?.message).toMatch(/2 new pieces keep a simple shape: Your Claude plan has reached its usage limit\.$/)
+    expect(ui().notice).toBe('“My room”: 2 new pieces keep a simple shape. Your Claude plan has reached its usage limit.')
+    expect(ui().flash?.message).toMatch(/check the positions and the sizes\.$/)
   })
 
   it.each(['the button', 'Escape'])('can be skipped with %s', async (way) => {
@@ -342,6 +343,8 @@ describe('the details of the new furniture', () => {
     await waitFor(() => expect(ui().dialog).toBeNull())
     expect(looks()).toEqual([false])
     expect(ui().flash?.message).toMatch(/1 new piece keeps a simple shape\.$/)
+    // Their own choice: nothing to explain.
+    expect(ui().notice).toBeNull()
   })
 })
 

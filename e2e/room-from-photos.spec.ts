@@ -137,7 +137,14 @@ test('places a piece of the catalog again, details the new ones, and keeps the r
   expect(after).toHaveLength(14)
   expect(after[0]).toEqual(sofa)
   expect(after.slice(5).map((m) => m.look !== null)).toEqual([...Array(8).fill(true), false])
-  await expect(page.getByRole('contentinfo', { name: 'Status' })).toContainText('1 new piece keeps a simple shape: Claude took too long to answer.')
+  const status = page.getByRole('contentinfo', { name: 'Status' })
+  const reason = '“My room”: 1 new piece keeps a simple shape. Claude took too long to answer.'
+  await expect(status).toContainText('placed from your photos')
+  // The other message goes away by itself, this one stays until it is closed.
+  await expect(status).not.toContainText('placed from your photos', { timeout: 8000 })
+  await expect(status).toContainText(reason)
+  await status.getByRole('button', { name: 'Close the message' }).click()
+  await expect(status).not.toContainText(reason)
   // The lamp has two copies.
   await expect.poll(() => konvaCount(page, '.furniture')).toBe(11)
 })
