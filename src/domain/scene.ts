@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { FurnitureModelSchema } from './furniture-model'
 import { InstanceSchema } from './instance'
 import { hostLength, openingFits } from './geometry/openings'
 import { isWallInRoom } from './geometry/walls'
@@ -16,17 +15,16 @@ export const LayoutSchema = z.object({
 export type Layout = z.infer<typeof LayoutSchema>
 
 /**
- * Everything that is saved and exported: the room, the furniture catalog and the layouts.
- * Besides the shape of each field, it checks that ids are unique and that every
- * reference resolves: an instance's model, the current layout, the host of a window or a door
+ * One room and its layouts. The furniture models that the instances point to are in the catalog, which every room
+ * shares (see RoomsFileSchema, which checks that they exist).
+ * Besides the shape of each field, it checks that ids are unique and that the other
+ * references resolve: the current layout, the host of a window or a door
  * (a side of the room or an interior full wall), that each of them fits in its host, and
  * that the interior walls stay in the room.
  */
 export const SceneSchema = z
   .object({
-    version: z.literal(1),
     room: RoomSchema,
-    models: z.array(FurnitureModelSchema),
     layouts: z.array(LayoutSchema).min(1),
     currentLayout: z.string(),
   })
@@ -38,24 +36,11 @@ export const SceneSchema = z
         seen.add(id)
       })
     }
-    checkUnique(scene.models, ['models'])
     checkUnique(scene.layouts, ['layouts'])
     checkUnique(scene.room.walls, ['room', 'walls'])
     checkUnique(scene.room.openings, ['room', 'openings'])
 
-    const modelIds = new Set(scene.models.map((m) => m.id))
-    scene.layouts.forEach((layout, li) => {
-      checkUnique(layout.instances, ['layouts', li, 'instances'])
-      layout.instances.forEach((instance, ii) => {
-        if (!modelIds.has(instance.modelId)) {
-          ctx.addIssue({
-            code: 'custom',
-            message: `Unknown model "${instance.modelId}"`,
-            path: ['layouts', li, 'instances', ii, 'modelId'],
-          })
-        }
-      })
-    })
+    scene.layouts.forEach((layout, k) => checkUnique(layout.instances, ['layouts', k, 'instances']))
 
     if (!scene.layouts.some((l) => l.id === scene.currentLayout)) {
       ctx.addIssue({ code: 'custom', message: `Unknown layout "${scene.currentLayout}"`, path: ['currentLayout'] })

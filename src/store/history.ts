@@ -14,16 +14,19 @@ export function record<T>(history: History<T>, present: T): History<T> {
   return { past: [...history.past, present].slice(-HISTORY_LIMIT), future: [] }
 }
 
-/** Steps back: the last snapshot becomes the present, and `present` can be redone. Undefined if there is nothing to undo. */
-export function undo<T>(history: History<T>, present: T): { history: History<T>; present: T } | undefined {
+/**
+ * Steps back: the last snapshot becomes the present, and the present, given by `leave` from that snapshot, can be redone.
+ * Undefined if there is nothing to undo.
+ */
+export function undo<T>(history: History<T>, leave: (target: T) => T): { history: History<T>; present: T } | undefined {
   const previous = history.past.at(-1)
   if (previous === undefined) return undefined
-  return { present: previous, history: { past: history.past.slice(0, -1), future: [...history.future, present] } }
+  return { present: previous, history: { past: history.past.slice(0, -1), future: [...history.future, leave(previous)] } }
 }
 
 /** Steps forward again after an undo. Undefined if there is nothing to redo. */
-export function redo<T>(history: History<T>, present: T): { history: History<T>; present: T } | undefined {
+export function redo<T>(history: History<T>, leave: (target: T) => T): { history: History<T>; present: T } | undefined {
   const next = history.future.at(-1)
   if (next === undefined) return undefined
-  return { present: next, history: { past: [...history.past, present].slice(-HISTORY_LIMIT), future: history.future.slice(0, -1) } }
+  return { present: next, history: { past: [...history.past, leave(next)].slice(-HISTORY_LIMIT), future: history.future.slice(0, -1) } }
 }

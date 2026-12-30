@@ -8,7 +8,7 @@ import { hostSegment, nearestHost, positionAlong } from './geometry/openings'
 import { MIN_OPENING_WIDTH, OPENING_LIMITS, roomSide, type Opening } from './opening'
 import { measurementId, type Dimension, type GeneratedRoom, type Measurement } from './photo-room'
 import { roomSize, type Room } from './room'
-import type { Scene } from './scene'
+import type { FurnishedRooms } from './rooms-file'
 import { HALF_WALL_HEIGHT, WALL_LIMITS, type Wall } from './wall'
 
 type GeneratedFurniture = GeneratedRoom['furniture'][number]
@@ -85,17 +85,17 @@ const toWall = ({ x1, y1, x2, y2, thickness, type }: GeneratedRoom['walls'][numb
 })
 
 /**
- * The scene of a room generated from photos. The shape of the room and the measurements
+ * A room generated from photos, and its furniture. The shape of the room and the measurements
  * are the user's: they replace whatever Claude answered. The scene is not valid yet (a wall may
  * leave the room, a window its wall): it enters the store through `importRooms`, whose parser
  * (`parseScene`) repairs these.
  */
-export function generatedScene(room: RoomShell, generated: GeneratedRoom, measurements: readonly Measurement[]): Scene {
+export function generatedScene(room: RoomShell, generated: GeneratedRoom, measurements: readonly Measurement[]): FurnishedRooms {
   const values = new Map(measurements.map((m) => [measurementId(m), m.value]))
   const measured: Measured = (itemKey, dimension) => values.get(measurementId({ itemKey, dimension }))
   const scene = emptyScene({ ...room, ...roomSize(room) })
   const furniture = generated.furniture.map((piece) => ({ piece, model: toModel(piece, measured) }))
-  return {
+  const furnished = {
     ...scene,
     room: {
       ...scene.room,
@@ -103,10 +103,10 @@ export function generatedScene(room: RoomShell, generated: GeneratedRoom, measur
       walls: generated.walls.map(toWall),
       openings: [...generated.windows.map((w) => toWindow(w, measured, room)), ...generated.doors.map((d) => toDoor(d, measured, room))],
     },
-    models: furniture.map(({ model }) => model),
     layouts: scene.layouts.map((layout) => ({
       ...layout,
       instances: furniture.flatMap(({ piece, model }) => piece.placements.map((p) => ({ ...fitInRoom({ ...p, x: round1(p.x), y: round1(p.y) }, model, room.outline), id: createId('i'), modelId: model.id }))),
     })),
   }
+  return { models: furniture.map(({ model }) => model), rooms: [furnished] }
 }

@@ -15,7 +15,7 @@ function instances(page: Page): Promise<PlacedInstance[]> {
 }
 
 function modelNames(page: Page): Promise<string[]> {
-  return readLayout(page, (s) => (s.scene as { models: { name: string }[] }).models.map((m) => m.name))
+  return readLayout(page, (s) => (s.models as { name: string }[]).map((m) => m.name))
 }
 
 /** Konva selector of the ghost drawn while a piece is dragged from the catalog. */

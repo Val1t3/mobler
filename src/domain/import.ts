@@ -2,20 +2,24 @@ import { z } from 'zod'
 import { safeColor } from '@/lib/color'
 import { createId } from '@/lib/ids'
 import { CATEGORIES } from './catalog'
-import { CategorySchema, ShapeSchema, type Category } from './furniture-model'
+import { CategorySchema, FurnitureModelSchema, ShapeSchema, type Category, type FurnitureModel } from './furniture-model'
 import { distance, normalizeDegrees, round1, type Point } from './geometry/math'
 import { fitOpening, hostLength } from './geometry/openings'
 import { outlineBox, outlineProblem, signedArea } from './geometry/outline'
 import { fitWallInRoom } from './geometry/walls'
 import { HingeSchema, MIN_OPENING_WIDTH, OPENING_DEFAULTS, OPENING_LIMITS, SwingSchema, isRoomSide, roomSide, sideIndex } from './opening'
 import { ROOM_LIMITS, rectangleOutline } from './room'
-import { RoomsFileSchema, type RoomsFile } from './rooms-file'
+import { RoomsFileSchema, type FurnishedRooms, type RoomsFile } from './rooms-file'
+import { mergeCatalogs } from './shared-catalog'
 import { HALF_WALL_HEIGHT, WALL_LIMITS, WallTypeSchema, type WallType } from './wall'
 import { SceneSchema, type Scene } from './scene'
 
-export type RoomsImportResult = { ok: true; scenes: [Scene, ...Scene[]] } | { ok: false; error: string }
+type Result<T> = ({ ok: true } & T) | { ok: false; error: string }
 
-export type ImportResult = { ok: true; scene: Scene } | { ok: false; error: string }
+export type RoomsImportResult = Result<{ models: FurnitureModel[]; scenes: [Scene, ...Scene[]] }>
+
+type SceneResult = Result<{ scene: Scene }>
+type ModelsResult = Result<{ models: FurnitureModel[] }>
 
 /*
  * Imports are tolerant: they accept files exported by mobler and the short field
@@ -69,8 +73,7 @@ function normalizeModel(raw: Raw) {
     name: String(raw.name ?? '').trim() || 'Furniture',
     category,
     shape,
-    // parseScene rejects a missing size with a clear message; if one slipped through,
-    // the empty array fails SceneSchema instead of throwing here.
+    // A missing size gives an empty array, which the schema refuses.
     size: list(raw.size).slice(0, 3).map((v) => num(v, 0)),
     seatDepth: num(raw.seatDepth ?? raw.arm, 90),
     returnSide: side === 'left' ? 'left' : 'right',
@@ -167,27 +170,31 @@ function dedupeIds<T extends { id: string }>(items: T[], prefix: string, isReser
   })
 }
 
-/** Normalizes then validates scene data, e.g. from an imported file or localStorage. */
-export function parseScene(input: unknown): ImportResult {
+/** Normalizes then validates a catalog. One piece of furniture that cannot be repaired refuses it all. */
+function parseModels(input: readonly unknown[]): ModelsResult {
+  const raw = input.filter(isObject)
+  if (raw.some((m) => !Array.isArray(m.size) || m.size.length < 3)) {
+    return { ok: false, error: 'A piece of furniture has no size [width, depth, height].' }
+  }
+  const result = z.object({ models: z.array(FurnitureModelSchema) }).safeParse({ models: dedupeIds(raw.map(normalizeModel), 'm') })
+  return result.success ? { ok: true, models: result.data.models } : { ok: false, error: describeError(result.error) }
+}
+
+/** Normalizes then validates a room and its layouts, furnished from `models`. */
+function parseScene(input: unknown, models: readonly FurnitureModel[]): SceneResult {
   if (
     !isObject(input) ||
     !isObject(input.room) ||
     !Array.isArray(input.room.outline) ||
     input.room.outline.length < 3 ||
-    !Array.isArray(input.models) ||
     !Array.isArray(input.layouts) ||
     input.layouts.length === 0 ||
     !input.layouts.every((l) => isObject(l) && Array.isArray(l.instances))
   ) {
-    return { ok: false, error: 'room.outline, models or layouts is missing.' }
-  }
-  const models = input.models.filter(isObject)
-  if (models.some((m) => !Array.isArray(m.size) || m.size.length < 3)) {
-    return { ok: false, error: 'A piece of furniture has no size [width, depth, height].' }
+    return { ok: false, error: 'room.outline or layouts is missing.' }
   }
   const room = input.room
-  const normalizedModels = dedupeIds(models.map(normalizeModel), 'm')
-  const modelIds = new Set(normalizedModels.map((m) => m.id))
+  const modelIds = new Set(models.map((m) => m.id))
   const layouts = dedupeIds(
     input.layouts.filter(isObject).map((l) => ({
       id: cleanId(l.id, 'l'),
@@ -234,7 +241,6 @@ export function parseScene(input: unknown): ImportResult {
   })
   const requestedLayout = typeof input.currentLayout === 'string' ? cleanId(input.currentLayout, 'l') : ''
   const candidate = {
-    version: 1,
     room: {
       id: cleanId(room.id, 'r'),
       name: String(room.name ?? '').trim().slice(0, 60) || 'Room',
@@ -243,7 +249,6 @@ export function parseScene(input: unknown): ImportResult {
       walls,
       openings,
     },
-    models: normalizedModels,
     layouts,
     currentLayout: layouts.some((l) => l.id === requestedLayout) ? requestedLayout : layouts[0].id,
   }
@@ -262,27 +267,73 @@ export function withUniqueRoomIds(scenes: readonly Scene[], reserved: readonly s
   return scenes.map((scene, k) => (rooms[k] === scene.room ? scene : { ...scene, room: rooms[k] }))
 }
 
-/**
- * Parses an exported file (see RoomsFileSchema), or a single scene as exported before the app
- * held several rooms. One room that cannot be repaired refuses the whole file, with its rank.
- */
-export function parseRooms(input: unknown): RoomsImportResult {
-  const inputs = isObject(input) && 'rooms' in input ? list(input.rooms) : [input]
-  const scenes: Scene[] = []
-  for (const [k, room] of inputs.entries()) {
-    const result = parseScene(room)
-    if (!result.ok) return inputs.length === 1 ? result : { ok: false, error: `Room ${k + 1}: ${result.error}` }
-    scenes.push(result.scene)
-  }
-  const file = RoomsFileSchema.safeParse({ version: 2, rooms: withUniqueRoomIds(scenes) })
-  if (!file.success) return { ok: false, error: file.error.issues[0].message }
-  const [first, ...others] = file.data.rooms
-  return { ok: true, scenes: [first, ...others] }
+/** A room saved or exported with its own catalog, before all the rooms shared one. */
+function parseFurnishedScene(input: unknown): Result<{ models: FurnitureModel[]; scene: Scene }> {
+  if (!isObject(input) || !Array.isArray(input.models)) return { ok: false, error: 'room.outline, models or layouts is missing.' }
+  const catalog = parseModels(input.models)
+  if (!catalog.ok) return catalog
+  const result = parseScene(input, catalog.models)
+  return result.ok ? { ...result, models: catalog.models } : result
 }
 
-/** The rooms of a saved list that can be read; the others are left out, so that one damaged room does not lose them all. */
-export function readableRooms(inputs: readonly unknown[]): Scene[] {
-  return withUniqueRoomIds(inputs.map(parseScene).flatMap((result) => (result.ok ? [result.scene] : [])))
+/** Puts rooms that each have their own catalog around a single one. */
+const withSharedCatalog = (rooms: readonly { models: FurnitureModel[]; scene: Scene }[]): FurnishedRooms =>
+  rooms.reduce<FurnishedRooms>(
+    (all, { models, scene }) => {
+      const merged = mergeCatalogs(all.models, { models, rooms: [scene] })
+      return { models: merged.models, rooms: [...all.rooms, ...merged.rooms] }
+    },
+    { models: [], rooms: [] },
+  )
+
+/** The rooms once all of them are read, or why the first one that is not cannot be, with its rank. */
+function allOrError<T>(results: readonly Result<T>[]): Result<{ rooms: T[] }> {
+  const rooms: T[] = []
+  for (const [k, result] of results.entries()) {
+    if (!result.ok) return results.length === 1 ? result : { ok: false, error: `Room ${k + 1}: ${result.error}` }
+    rooms.push(result)
+  }
+  return { ok: true, rooms }
+}
+
+/** The catalog and the rooms of a file, in any of its formats. */
+function parseFurnishedRooms(input: unknown): Result<FurnishedRooms> {
+  if (isObject(input) && 'rooms' in input && 'models' in input) {
+    const catalog = parseModels(list(input.models))
+    if (!catalog.ok) return catalog
+    const { models } = catalog
+    const result = allOrError(list(input.rooms).map((room) => parseScene(room, models)))
+    return result.ok ? { ok: true, models, rooms: result.rooms.map((r) => r.scene) } : result
+  }
+  const result = allOrError((isObject(input) && 'rooms' in input ? list(input.rooms) : [input]).map(parseFurnishedScene))
+  return result.ok ? { ok: true, ...withSharedCatalog(result.rooms) } : result
+}
+
+/**
+ * Parses an exported file (see RoomsFileSchema), or one of its former formats: rooms that each hold their own
+ * catalog, or a single one. One room or piece of furniture that cannot be repaired refuses the whole file.
+ */
+export function parseRooms(input: unknown): RoomsImportResult {
+  const result = parseFurnishedRooms(input)
+  if (!result.ok) return result
+  const file = RoomsFileSchema.safeParse({ version: 3, models: result.models, rooms: withUniqueRoomIds(result.rooms) })
+  if (!file.success) return { ok: false, error: file.error.issues[0].message }
+  const [first, ...others] = file.data.rooms
+  return { ok: true, models: file.data.models, scenes: [first, ...others] }
+}
+
+/**
+ * The saved catalog and rooms that can be read; the others are left out, so that a damaged one does not
+ * lose them all. Without `models`, each room holds its own catalog, as they were saved before they shared one.
+ */
+export function readableRooms(rooms: readonly unknown[], models?: unknown): FurnishedRooms {
+  const readable = <T>(results: readonly Result<T>[]) => results.flatMap((result) => (result.ok ? [result] : []))
+  if (models === undefined) {
+    const furnished = withSharedCatalog(readable(rooms.map(parseFurnishedScene)))
+    return { ...furnished, rooms: withUniqueRoomIds(furnished.rooms) }
+  }
+  const catalog = dedupeIds(readable(list(models).map((m) => parseModels([m]))).flatMap((r) => r.models), 'm')
+  return { models: catalog, rooms: withUniqueRoomIds(readable(rooms.map((room) => parseScene(room, catalog))).map((r) => r.scene)) }
 }
 
 /** Parses the text of a JSON file, then the rooms it describes. */
@@ -296,9 +347,9 @@ export function parseRoomsJson(text: string): RoomsImportResult {
   return parseRooms(data)
 }
 
-/** The rooms, the one shown first, as indented JSON, ready to copy or save to a file. */
-export function serializeRooms(scenes: Scene[]): string {
-  const file: RoomsFile = { version: 2, rooms: scenes }
+/** The catalog and the rooms, the one shown first, as indented JSON, ready to copy or save to a file. */
+export function serializeRooms({ models, rooms }: FurnishedRooms): string {
+  const file: RoomsFile = { version: 3, models, rooms }
   return JSON.stringify(file, null, 2)
 }
 

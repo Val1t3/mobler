@@ -132,9 +132,7 @@ describe('SceneSchema', () => {
   const wall: Wall = { id: 'w1', type: 'full', a: [100, 0], b: [100, 200], thickness: 10, height: 110, bulge: 0 }
   const opening: Opening = { id: 'o1', type: 'window', host: 'e0', position: 100, width: 100, height: 120, sill: 90 }
   const scene = {
-    version: 1,
     room: { id: 'r', name: 'R', outline: rectangleOutline(300, 300), height: 250 },
-    models: [model],
     layouts: [
       { id: 'a', name: 'A', instances: [] },
       { id: 'b', name: 'B', instances: [{ id: 'i', modelId: 'm1', x: 0, y: 0 }] },
@@ -147,17 +145,11 @@ describe('SceneSchema', () => {
   })
 
   it.each([
-    ['a repeated model id', (s: Scene) => s.models.push({ ...s.models[0] }), ['models', 1, 'id']],
     ['a repeated layout id', (s: Scene) => s.layouts.push({ ...s.layouts[0] }), ['layouts', 2, 'id']],
     [
       'a repeated instance id in a layout',
       (s: Scene) => s.layouts[1].instances.push({ ...s.layouts[1].instances[0] }),
       ['layouts', 1, 'instances', 1, 'id'],
-    ],
-    [
-      'an instance of an unknown model',
-      (s: Scene) => (s.layouts[1].instances[0].modelId = 'missing'),
-      ['layouts', 1, 'instances', 0, 'modelId'],
     ],
     ['an unknown current layout', (s: Scene) => (s.currentLayout = 'missing'), ['currentLayout']],
     [

@@ -3,7 +3,7 @@ import { generatedScene } from './generated-scene'
 import { computeIssues } from './geometry/collision'
 import { furnitureBox } from './geometry/furniture'
 import type { Point } from './geometry/math'
-import { parseScene } from './import'
+import { parseRooms } from './import'
 import type { GeneratedRoom, Measurement } from './photo-room'
 import { rectangleOutline, roomSize } from './room'
 
@@ -26,11 +26,11 @@ const desk: GeneratedRoom['furniture'][number] = {
 const window = { key: 'window', wall: 1, x: 100, y: 0, width: 120, height: 130, sill: 90 } as const
 const door = { key: 'door', wall: 1, x: 100, y: 0, width: 80, height: 204, hinge: 'start', opensInward: true } as const
 
-/** The scene as the store gets it: repaired and validated by the import. */
+/** The scene and its furniture as the store gets it: repaired and validated by the import. */
 function build(generated: Partial<GeneratedRoom>, measurements: Measurement[] = [], outline = room.outline) {
-  const result = parseScene(generatedScene({ ...room, outline }, { ...empty, ...generated }, measurements))
+  const result = parseRooms({ version: 3, ...generatedScene({ ...room, outline }, { ...empty, ...generated }, measurements) })
   if (!result.ok) throw new Error(result.error)
-  return result.scene
+  return { ...result.scenes[0], models: result.models }
 }
 
 describe('generatedScene', () => {

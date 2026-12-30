@@ -40,7 +40,7 @@ describe('AppDialogs', () => {
   it('gives the focus back to the control that opened the dialog, a cancelled deletion included', async () => {
     render(
       <>
-        <button type="button" onClick={() => ui().openDialog({ type: 'edit-furniture', modelId: scene().models[0].id })}>
+        <button type="button" onClick={() => ui().openDialog({ type: 'edit-furniture', modelId: layout().models[0].id })}>
           Open
         </button>
         <AppDialogs />
@@ -79,7 +79,7 @@ describe('AppDialogs', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Start from scratch' }))
     }
 
-    it('shows the new room, with an empty catalog, and fits the view', async () => {
+    it('shows the new room, with the shared catalog, and fits the view', async () => {
       act(() => ui().select({ kind: 'furniture', id: instances()[0].id }))
       await openEmptyRoom()
       await replace('Name', 'Bedroom')
@@ -88,7 +88,7 @@ describe('AppDialogs', () => {
       expect(scene().room.name).toBe('Bedroom')
       expect(roomSize(scene().room)).toEqual({ length: 380, width: 360 })
       expect(instances()).toHaveLength(0)
-      expect(scene().models).toHaveLength(0)
+      expect(layout().models).toHaveLength(5)
       expect(ui()).toMatchObject({ dialog: null, selection: null, fitRequest: 1 })
     })
 
@@ -137,7 +137,7 @@ describe('AppDialogs', () => {
       expect(screen.getByRole('heading', { name: 'New furniture' })).toBeInTheDocument()
       await userEvent.type(screen.getByLabelText('Name'), 'Bench')
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-      const bench = scene().models.find((m) => m.name === 'Bench')
+      const bench = layout().models.find((m) => m.name === 'Bench')
       const placed = instances().at(-1)
       expect(bench).toMatchObject({ category: 'other', size: [100, 50, 80] })
       // Middle of the 420 × 360 room, its top-left corner snapped to the 10 cm grid.
@@ -150,7 +150,7 @@ describe('AppDialogs', () => {
       await userEvent.type(screen.getByLabelText('Name'), 'Bench')
       await userEvent.click(screen.getByRole('checkbox', { name: 'Place it in the middle of the room' }))
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-      expect(scene().models).toHaveLength(6)
+      expect(layout().models).toHaveLength(6)
       expect(instances()).toHaveLength(5)
     })
 
@@ -169,7 +169,7 @@ describe('AppDialogs', () => {
       expect(screen.getByLabelText('Seat depth (cm)')).toHaveValue(95)
       await userEvent.selectOptions(screen.getByLabelText('Corner return (seen on the plan)'), 'On the left')
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-      expect(scene().models.at(-1)).toMatchObject({ name: 'Corner sofa', shape: 'angle', seatDepth: 95, returnSide: 'left' })
+      expect(layout().models.at(-1)).toMatchObject({ name: 'Corner sofa', shape: 'angle', seatDepth: 95, returnSide: 'left' })
     })
 
     it('fits the seat depth when the corner sofa shape is picked, and ignores it for other shapes', async () => {
@@ -180,7 +180,7 @@ describe('AppDialogs', () => {
       await replace('Seat depth (cm)', '')
       await userEvent.selectOptions(screen.getByLabelText('Shape'), 'Box')
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-      expect(scene().models.at(-1)).toMatchObject({ name: 'Nook', shape: 'box' })
+      expect(layout().models.at(-1)).toMatchObject({ name: 'Nook', shape: 'box' })
     })
 
     it('shows the seat depth fitted to the piece in feet and inches', async () => {
@@ -190,42 +190,70 @@ describe('AppDialogs', () => {
       await userEvent.selectOptions(screen.getByLabelText('Shape'), 'Corner sofa (L-shaped)')
       expect(screen.getByLabelText('Seat depth (ft in)')).toHaveValue('9 3/4"')
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-      expect(scene().models.at(-1)).toMatchObject({ size: [100, 50, 80], seatDepth: 25 })
+      expect(layout().models.at(-1)).toMatchObject({ size: [100, 50, 80], seatDepth: 25 })
     })
 
     it('shows the first validation message', async () => {
       open({ type: 'new-furniture' })
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
       expect(screen.getByRole('alert')).toHaveTextContent('Give the furniture a name.')
-      expect(scene().models).toHaveLength(5)
+      expect(layout().models).toHaveLength(5)
     })
 
     it('edits a model', async () => {
-      const model = scene().models[0]
+      const model = layout().models[0]
       open({ type: 'edit-furniture', modelId: model.id })
       expect(screen.getByRole('heading', { name: `Edit “${model.name}”` })).toBeInTheDocument()
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
       await replace('Depth (cm)', '95')
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-      expect(scene().models[0]).toMatchObject({ id: model.id, size: [210, 95, 80] })
+      expect(layout().models[0]).toMatchObject({ id: model.id, size: [210, 95, 80] })
       expect(ui().dialog).toBeNull()
     })
 
     it('deletes a model with its copies after confirmation, or goes back to the form', async () => {
-      const model = scene().models[0]
+      const model = layout().models[0]
       open({ type: 'edit-furniture', modelId: model.id })
       await userEvent.click(screen.getByRole('button', { name: 'Delete from the catalog' }))
       const confirm = await screen.findByRole('alertdialog')
-      expect(confirm).toHaveTextContent(`Delete “${model.name}” from the catalog and remove its 1 placed copy?`)
+      expect(confirm).toHaveTextContent(`Delete “${model.name}” from the catalog and remove its 1 placed copy? This cannot be undone.`)
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
       expect(await screen.findByRole('dialog')).toBeInTheDocument()
-      expect(scene().models).toHaveLength(5)
+      expect(layout().models).toHaveLength(5)
 
       await userEvent.click(screen.getByRole('button', { name: 'Delete from the catalog' }))
       await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
-      expect(scene().models.some((m) => m.id === model.id)).toBe(false)
+      expect(layout().models.some((m) => m.id === model.id)).toBe(false)
       expect(instances()).toHaveLength(4)
       expect(ui().dialog).toBeNull()
+    })
+  })
+
+  describe('furniture shared with other rooms', () => {
+    beforeEach(() => {
+      const { modelId } = instances()[0]
+      for (const name of ['Attic', 'Kitchen']) {
+        layout().createRoom({ name, length: 300, width: 200, height: 250 })
+        layout().placeFurniture({ modelId })
+      }
+    })
+
+    it('says that an edit changes the other rooms', () => {
+      open({ type: 'edit-furniture', modelId: layout().models[0].id })
+      expect(screen.getByText('Also used in Attic and Living room: your changes apply there too.')).toBeInTheDocument()
+    })
+
+    it('warns that the model is used in other rooms, then deletes it from all of them', async () => {
+      const { id, name } = layout().models[0]
+      open({ type: 'edit-furniture', modelId: id })
+      await userEvent.click(screen.getByRole('button', { name: 'Delete from the catalog' }))
+      expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+        `“${name}” is already used in other rooms: Attic and Living room. Delete it from the catalog and remove its 3 placed copies from every room? This cannot be undone.`,
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      expect(layout().models).toHaveLength(4)
+      expect(instances()).toHaveLength(0)
+      expect(layout().otherRooms.map((r) => currentLayoutOf(r.scene).instances.length)).toEqual([0, 4])
     })
   })
 
@@ -286,7 +314,7 @@ describe('AppDialogs', () => {
       await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
       expect(layout().otherRooms).toHaveLength(1)
       await click('Delete Kitchen')
-      expect(screen.getByRole('alertdialog')).toHaveTextContent('“Kitchen” and its furniture will be deleted.')
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('“Kitchen” and its layout will be deleted. Its furniture stays in the catalog.')
       await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
       expect(scene().room.name).toBe('Living room')
       expect(ui().fitRequest).toBe(1)
@@ -306,7 +334,7 @@ describe('AppDialogs', () => {
       open({ type: 'export' })
       const json = screen.getByRole('textbox', { name: 'Rooms JSON' })
       const exported = JSON.parse((json as HTMLTextAreaElement).value)
-      expect(exported).toEqual({ version: 2, rooms: [scene()] })
+      expect(exported).toEqual({ version: 3, models: layout().models, rooms: [scene()] })
       // The export itself would only duplicate the rooms.
       expect(screen.getByRole('button', { name: 'Import this JSON' })).toBeDisabled()
       const [room] = exported.rooms
@@ -359,4 +387,4 @@ describe('AppDialogs', () => {
   })
 })
 
-const serialized = () => JSON.stringify({ version: 2, rooms: [scene()] }, null, 2)
+const serialized = () => JSON.stringify({ version: 3, models: layout().models, rooms: [scene()] }, null, 2)

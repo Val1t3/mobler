@@ -96,8 +96,8 @@ describe('a room from photos', () => {
     // The depth was left empty: Claude estimates it.
     expect(sentBody(1)).toEqual({ ...base, outline: rectangleOutline(420, 360), analysis, measurements: [{ itemKey: 'the desk', dimension: 'width', value: 143.5 }] })
 
-    const { scene, history } = layout()
-    expect(scene.models).toMatchObject([{ name: 'Desk', size: [143.5, 60, 75] }])
+    const { models, scene, history } = layout()
+    expect(models.slice(5)).toMatchObject([{ name: 'Desk', size: [143.5, 60, 75] }])
     expect(currentLayoutOf(scene).instances).toMatchObject([{ x: 200, y: 30 }])
     expect(ui()).toMatchObject({ selection: null, fitRequest: 1 })
     expect(ui().flash?.message).toBe('1 piece placed from your photos: check the positions and the sizes.')
@@ -129,7 +129,7 @@ describe('a room from photos', () => {
     await click('Analyze the photos')
     await confirmShape()
     await waitFor(() => expect(ui().dialog).toBeNull())
-    expect(layout().scene.models).toHaveLength(1)
+    expect(layout().models).toHaveLength(6)
   })
 
   it('stops Claude on Cancel and on Escape, and keeps what was typed', async () => {

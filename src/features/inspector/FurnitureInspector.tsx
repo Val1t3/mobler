@@ -4,11 +4,11 @@ import { CATEGORIES } from '@/domain/catalog'
 import { FURNITURE_LIMITS } from '@/domain/furniture-model'
 import { furnitureBox } from '@/domain/geometry/furniture'
 import { TIGHT_CLEARANCE, wallClearances } from '@/domain/geometry/stats'
-import { parseNumberInput } from '@/lib/format'
+import { joinNames, parseNumberInput } from '@/lib/format'
 import { LENGTH_NOTES, UNIT_LABELS, formatLengthValue, formatMessage, formatSize } from '@/lib/units'
 import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout-store'
-import { selectInstance, selectInstanceCounts, selectIssues, selectModel, selectRoom } from '@/store/selectors'
+import { selectInstance, selectInstanceCounts, selectIssues, selectModel, selectModelUses, selectRoom } from '@/store/selectors'
 import { useUiStore } from '@/store/ui-store'
 import { useUnits } from '@/store/use-units'
 import { CATEGORY_OPTIONS, RETURN_SIDE_OPTIONS, SHAPE_OPTIONS } from './furniture-options'
@@ -31,6 +31,7 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
   const instance = useLayoutStore(selectInstance(instanceId))
   const model = useLayoutStore(selectModel(instance?.modelId))
   const copies = useLayoutStore((s) => (instance ? (selectInstanceCounts(s).get(instance.modelId) ?? 0) : 0))
+  const uses = useLayoutStore((s) => (instance ? selectModelUses(s).get(instance.modelId) : undefined))
   const issue = useLayoutStore((s) => selectIssues(s).get(instanceId))
   const room = useLayoutStore(selectRoom)
   const units = useUnits()
@@ -49,6 +50,7 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
     ['bottom', gaps.bottom],
   ] as const
   const { min, max } = FURNITURE_LIMITS.size
+  const otherRooms = (uses ?? []).filter((use) => !use.current).map((use) => use.roomName)
 
   return (
     <>
@@ -114,6 +116,7 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
       <h3 className="mt-5 mb-2 text-base">Furniture</h3>
       <p className="mt-0 mb-2 text-[13px] text-muted-foreground">
         {copies > 1 ? `These fields change the ${copies} placed copies of this furniture.` : 'These fields change the furniture in the catalog.'}
+        {otherRooms.length > 0 && ` It is also used in ${joinNames(otherRooms)}: it changes there too.`}
         {units === 'imperial' && ` ${LENGTH_NOTES.imperial}`}
       </p>
       <div className="grid gap-2.5">
@@ -152,7 +155,7 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
         </div>
       </div>
       <InspectorMessage message={formatMessage(error, units)} />
-      {copies > 1 && (
+      {(copies > 1 || otherRooms.length > 0) && (
         <Button variant="outline" className="mt-2 rounded-full" onClick={() => layout().detachInstance(instance.id)}>
           Detach this copy
         </Button>

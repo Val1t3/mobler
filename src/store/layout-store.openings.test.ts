@@ -1,4 +1,4 @@
-import { demoScene } from '@/domain/catalog'
+import { demoRoom } from '@/domain/catalog'
 import { rectangleOutline } from '@/domain/room'
 import { SceneSchema } from '@/domain/scene'
 import { formatMessage } from '@/lib/units'
@@ -14,8 +14,8 @@ const add = (position = 100) => store().addOpening('e0', position) ?? ''
 
 beforeEach(() => {
   localStorage.clear()
-  const scene = demoScene()
-  useLayoutStore.setState({ ...initial, scene: { ...scene, room: { ...scene.room, outline: rectangleOutline(400, 300) } } }, true)
+  const { models, scene } = demoRoom()
+  useLayoutStore.setState({ ...initial, models, scene: { ...scene, room: { ...scene.room, outline: rectangleOutline(400, 300) } } }, true)
 })
 
 afterEach(() => {

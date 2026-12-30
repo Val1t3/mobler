@@ -10,7 +10,6 @@ import { readLayout } from './helpers/store.ts'
 
 interface Scene {
   room: { name: string; outline: number[][]; openings: { type: string; host: string; position: number; width: number }[] }
-  models: { name: string; size: number[] }[]
   layouts: { instances: { x: number; y: number; rotation: number }[] }[]
 }
 
@@ -84,12 +83,14 @@ test('builds a room from photos and measurements, next to the existing one', asy
   expect(bodies[0].photos).toMatchObject([{ mediaType: 'image/jpeg', data: expect.stringMatching(/^\/9j\//) }])
   expect(bodies[1].measurements).toEqual([{ itemKey: 'desk', dimension: 'width', value: 140 }])
 
-  const { room, models, layouts } = await scene(page)
+  const { room, layouts } = await scene(page)
+  const models = await readLayout(page, (s) => s.models as { name: string; size: number[] }[])
   expect(room.name).toBe('Office')
   expect(room.outline[2]).toEqual([500, 360])
   // 100 cm from the top end of the left wall, which starts from the bottom.
   expect(room.openings).toMatchObject([{ type: 'door', host: 'e3', position: 260, width: 83 }])
-  expect(models).toMatchObject([{ name: 'Desk', size: [140, 60, 75] }, { name: 'Chair' }])
+  // After the furniture of the demo room.
+  expect(models.slice(5)).toMatchObject([{ name: 'Desk', size: [140, 60, 75] }, { name: 'Chair' }])
   expect(layouts[0].instances).toMatchObject([{ x: 250, y: 30 }, { x: 250, y: 90, rotation: 180 }, { x: 400, y: 200, rotation: 90 }])
   await expect.poll(() => konvaCount(page, '.furniture')).toBe(3)
   await expect(page.getByRole('contentinfo', { name: 'Status' })).toContainText('3 pieces placed from your photos')

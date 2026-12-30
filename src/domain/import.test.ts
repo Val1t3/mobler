@@ -1,9 +1,17 @@
 import artifactExport from './__fixtures__/artifact-export.json'
-import { CATEGORIES, demoScene, emptyScene } from './catalog'
-import { parseRooms, parseRoomsJson, parseScene, readableRooms, serializeRooms } from './import'
+import { CATEGORIES, demoRoom, emptyScene } from './catalog'
+import type { FurnitureModel } from './furniture-model'
+import { parseRooms, parseRoomsJson, readableRooms, serializeRooms } from './import'
 import { ROOM_LIMITS, rectangleOutline } from './room'
+import type { Scene } from './scene'
 
-describe('parseScene with a file exported by the prototype', () => {
+/** Reads the former format of a file, a single room with its own catalog, and gives them back the same way. */
+function parseScene(input: unknown): { ok: true; scene: Scene & { models: FurnitureModel[] } } | { ok: false; error: string } {
+  const result = parseRooms(input)
+  return result.ok ? { ok: true, scene: { ...result.scenes[0], models: result.models } } : result
+}
+
+describe('parseRooms with a file exported by the prototype', () => {
   const result = parseScene(structuredClone(artifactExport))
   if (!result.ok) throw new Error(result.error)
   const { scene } = result
@@ -44,14 +52,13 @@ describe('parseScene with a file exported by the prototype', () => {
   })
 })
 
-describe('parseScene errors', () => {
+describe('parseRooms errors', () => {
   it.each([
-    ['not an object', 42],
     ['no layouts', { room: { outline: [[0, 0], [1, 0], [1, 1]] }, models: [], layouts: [] }],
     ['an outline with two points', { room: { outline: [[0, 0], [1, 0]] }, models: [], layouts: [{ instances: [] }] }],
     ['a layout without instances', { room: { outline: [[0, 0], [1, 0], [1, 1]] }, models: [], layouts: [{}] }],
   ])('rejects %s', (_, input) => {
-    expect(parseScene(input)).toEqual({ ok: false, error: 'room.outline, models or layouts is missing.' })
+    expect(parseScene(input)).toEqual({ ok: false, error: 'room.outline or layouts is missing.' })
   })
 
   it('rejects a model without its three dimensions', () => {
@@ -89,7 +96,7 @@ describe('parseScene errors', () => {
   })
 })
 
-describe('parseScene repairs references', () => {
+describe('parseRooms repairs references', () => {
   const box = (id: string) => ({ id, name: id, size: [50, 50, 50] })
   const base = () => ({
     room: {
@@ -128,7 +135,7 @@ describe('parseScene repairs references', () => {
 
   it('gives a fresh id to repeated model, layout, wall and window ids', () => {
     const input = base()
-    input.models.push(box('m1'))
+    input.models.push({ ...box('m1'), name: 'Another one' })
     input.layouts.push({ id: 'l1', instances: [] })
     input.room.walls.push({ id: 'w1', type: 'full', a: [0, 100], b: [100, 100] })
     input.room.openings.push({ id: 'o1', host: 'e1', position: 50 })
@@ -176,7 +183,7 @@ describe('parseScene repairs references', () => {
   })
 })
 
-describe('parseScene repairs the room outline and the windows', () => {
+describe('parseRooms repairs the room outline and the windows', () => {
   const input = (outline: unknown[], openings: unknown[] = []) => ({
     room: { outline, openings, walls: [{ id: 'w1', type: 'full', a: [100, 50], b: [100, 60] }] },
     models: [],
@@ -269,18 +276,42 @@ describe('files with several rooms', () => {
   const ids = (scenes: { room: { id: string } }[]) => scenes.map((s) => s.room.id)
 
   it('round-trips the rooms, in order', () => {
-    const scenes = [demoScene(), kitchen()]
-    expect(parseRoomsJson(serializeRooms(scenes))).toEqual({ ok: true, scenes })
+    const { models, scene } = demoRoom()
+    const scenes = [scene, kitchen()]
+    expect(parseRoomsJson(serializeRooms({ models, rooms: scenes }))).toEqual({ ok: true, models, scenes })
   })
 
   it('reads a file that holds a single scene, as exported before', () => {
-    const scene = demoScene()
-    expect(parseRoomsJson(JSON.stringify(scene))).toEqual({ ok: true, scenes: [scene] })
+    const { models, scene } = demoRoom()
+    expect(parseRoomsJson(JSON.stringify({ version: 1, ...scene, models }))).toEqual({ ok: true, models, scenes: [scene] })
+  })
+
+  it('reads rooms that each hold their own catalog, and shares it: the same furniture is there once', () => {
+    const { models, scene } = demoRoom()
+    const [sofa, ...others] = models
+    const attic = { ...scene, room: { ...scene.room, id: 'attic' }, models: [{ ...sofa, id: 'twin' }, { ...others[0], name: 'Old table' }] }
+    attic.layouts = [{ id: 'l', name: 'L', instances: [{ id: 'i', modelId: 'twin', x: 0, y: 0, rotation: 0 }, { id: 'j', modelId: others[0].id, x: 0, y: 0, rotation: 0 }] }]
+    attic.currentLayout = 'l'
+    const result = parseRooms({ version: 2, rooms: [{ ...scene, models }, attic] })
+    if (!result.ok) throw new Error(result.error)
+    expect(result.models).toHaveLength(6)
+    expect(result.models[5]).toMatchObject({ name: 'Old table' })
+    expect(result.scenes[1].layouts[0].instances.map((i) => i.modelId)).toEqual([sofa.id, result.models[5].id])
+  })
+
+  it('refuses a file whose catalog cannot be read, and drops the furniture that is not in it', () => {
+    const { models, scene } = demoRoom()
+    expect(parseRooms({ version: 3, models: [{ ...models[0], size: [1] }], rooms: [scene] })).toEqual({
+      ok: false,
+      error: 'A piece of furniture has no size [width, depth, height].',
+    })
+    const result = parseRooms({ version: 3, models: models.slice(1), rooms: [scene] })
+    expect(result.ok && result.scenes[0].layouts[0].instances).toHaveLength(4)
   })
 
   it('gives a fresh id to a repeated room', () => {
-    const scene = demoScene()
-    const result = parseRooms({ version: 2, rooms: [scene, scene] })
+    const { models, scene } = demoRoom()
+    const result = parseRooms({ version: 3, models, rooms: [scene, scene] })
     if (!result.ok) throw new Error(result.error)
     expect(result.scenes[0]).toEqual(scene)
     expect(new Set(ids(result.scenes)).size).toBe(2)
@@ -290,7 +321,8 @@ describe('files with several rooms', () => {
     [{ version: 2, rooms: [] }, 'The file holds no room.'],
     [{ version: 2, rooms: 'none' }, 'The file holds no room.'],
     [{ version: 2, rooms: [{}] }, 'room.outline, models or layouts is missing.'],
-    [{ version: 2, rooms: [demoScene(), { room: 1 }] }, 'Room 2: room.outline, models or layouts is missing.'],
+    [{ version: 2, rooms: [{ ...kitchen(), models: [] }, { room: 1 }] }, 'Room 2: room.outline, models or layouts is missing.'],
+    [{ version: 3, models: [], rooms: [kitchen(), { room: 1 }] }, 'Room 2: room.outline or layouts is missing.'],
     [null, 'room.outline, models or layouts is missing.'],
   ])('refuses the whole file when a room cannot be read (%#)', (input, error) => {
     expect(parseRooms(input)).toEqual({ ok: false, error })
@@ -298,8 +330,10 @@ describe('files with several rooms', () => {
 
   it('keeps the readable rooms of a damaged saved list', () => {
     const room = kitchen()
-    expect(readableRooms([{ room: 1 }, room, null])).toEqual([room])
-    expect(readableRooms([undefined])).toEqual([])
+    const { models } = demoRoom()
+    expect(readableRooms([{ room: 1 }, room, null], [models[0], { size: [] }, null, models[1]])).toEqual({ models: models.slice(0, 2), rooms: [room] })
+    expect(readableRooms([{ room: 1 }, { ...room, models }, null])).toEqual({ models, rooms: [room] })
+    expect(readableRooms([undefined])).toEqual({ models: [], rooms: [] })
   })
 
   it('reports invalid JSON', () => {
