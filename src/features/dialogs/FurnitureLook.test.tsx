@@ -153,6 +153,36 @@ describe('a blank piece described again', () => {
   })
 })
 
+describe('a look that is not saved', () => {
+  it('is not lost without asking', async () => {
+    fetchMock.mockResolvedValueOnce(json(answer))
+    open({ type: 'new-furniture' })
+    await addPhoto()
+    await click('Create the 3D look')
+    await screen.findByTestId('preview')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog', { name: 'Close without saving?' })).toBeInTheDocument()
+    await click('Cancel')
+    expect(await screen.findByTestId('preview')).toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).toHaveValue('Bench')
+    await click('Cancel')
+    await click('Close without saving')
+    expect(ui().dialog).toBeNull()
+    expect(layout().models).toHaveLength(5)
+  })
+})
+
+describe('a look that did not change', () => {
+  it('closes without asking, even after another tab has saved', async () => {
+    const [model, ...others] = layout().models
+    useLayoutStore.setState({ models: [{ ...model, look: [seat] }, ...others] })
+    open({ type: 'edit-furniture', modelId: model.id })
+    act(() => useLayoutStore.setState({ models: structuredClone(layout().models) }))
+    await click('Cancel')
+    expect(ui().dialog).toBeNull()
+  })
+})
+
 describe('undoing step by step', () => {
   it('goes back through a simple shape to the first look, each with its own size', async () => {
     fetchMock.mockResolvedValueOnce(json(answer)).mockResolvedValueOnce(json({ ...answer, width: 200, depth: 180 }))

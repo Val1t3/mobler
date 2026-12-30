@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { PHOTO_LIMITS } from '@/domain/photo-room'
 import type { RoomDraft } from '@/domain/room'
@@ -16,6 +17,9 @@ interface PhotoRoomFormProps {
   onChange: (values: RoomDraft) => void
   photos: readonly PreparedPhoto[]
   onPhotosChange: PhotosUpdate
+  /** The new furniture gets a detailed 3D look, with more calls to Claude. */
+  detailed: boolean
+  onDetailedChange: (detailed: boolean) => void
   /** Why the last analysis failed, if it did. */
   error: string | undefined
   onBack: () => void
@@ -25,7 +29,7 @@ interface PhotoRoomFormProps {
 const { max } = PHOTO_LIMITS.count
 
 /** "From photos", first form: the photos and the dimensions of the room. */
-export function PhotoRoomForm({ values, onChange, photos, onPhotosChange, error, onBack, onSubmit }: PhotoRoomFormProps) {
+export function PhotoRoomForm({ values, onChange, photos, onPhotosChange, detailed, onDetailedChange, error, onBack, onSubmit }: PhotoRoomFormProps) {
   const units = useUnits()
   const picker = usePhotoPicker(photos, onPhotosChange, max)
 
@@ -40,8 +44,12 @@ export function PhotoRoomForm({ values, onChange, photos, onPhotosChange, error,
     <form className="grid gap-2.5" onSubmit={submit} noValidate>
       <PhotoDropzone label="Photos of the room" max={max} photos={photos} busy={picker.reading} onAdd={picker.add} onRemove={picker.remove} />
       <RoomFields values={values} onChange={onChange} />
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox checked={detailed} onCheckedChange={(checked) => onDetailedChange(checked === true)} />
+        Detail the new furniture in 3D (takes longer)
+      </label>
       <DialogDescription className="text-[13px]">
-        Take photos from the corners, so that every wall is visible. If the room is not a rectangle, enter its longest dimensions: Claude finds its shape, and you confirm it. The photos are sent to Anthropic through your Claude account, without their location.
+        Take photos from the corners, so that every wall is visible. If the room is not a rectangle, enter its longest dimensions: Claude finds its shape, and you confirm it. The photos, without their location, and the list of your furniture are sent to Anthropic through your Claude account.
         {units === 'imperial' && ` ${LENGTH_NOTES.imperial}`}
       </DialogDescription>
       <FormError message={picker.error ?? error} />

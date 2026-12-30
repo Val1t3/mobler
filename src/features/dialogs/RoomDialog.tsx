@@ -19,12 +19,13 @@ export function RoomDialog({ returnFocus }: { returnFocus: ReturnFocusHandlers }
   const [start, setStart] = useState<RoomStart>()
   const [values, setValues] = useState<RoomDraft>({ name: 'My room', length: 420, width: 360, height: 250 })
   const [photos, setPhotos] = useState<readonly PreparedPhoto[]>([])
-  const photoRoom = usePhotoRoom((scene) => {
+  const photoRoom = usePhotoRoom((scene, { simple, error }) => {
     closeDialog()
     const placed = pluralize(currentLayoutOf(scene).instances.length, 'piece')
-    useUiStore.getState().showFlash(`${placed} placed from your photos: check the positions and the sizes.`)
+    const kept = simple > 0 ? ` ${pluralize(simple, 'new piece keeps', 'new pieces keep')} a simple shape${error ? `: ${error}` : '.'}` : ''
+    useUiStore.getState().showFlash(`${placed} placed from your photos: check the positions and the sizes.${kept}`)
   })
-  const working = photoRoom.step.type === 'analyzing' || photoRoom.step.type === 'generating'
+  const working = ['analyzing', 'generating', 'detailing'].includes(photoRoom.step.type)
 
   return (
     // Escape first stops Claude, and only then closes the dialog.

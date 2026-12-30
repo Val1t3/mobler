@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { FurnitureAnswerSchema, FurnitureRequestSchema, type FurnitureAnswer } from '@/domain/photo-furniture'
+import { FurnitureAnswerSchema, FurnitureRequestSchema, LooksAnswerSchema, LooksRequestSchema, type FurnitureAnswer, type LooksAnswer } from '@/domain/photo-furniture'
 import {
   AnalyzeRequestSchema,
   GenerateRequestSchema,
@@ -10,10 +10,10 @@ import {
   type PhotoAnalysis,
 } from '@/domain/photo-room'
 import { ClaudeError, askClaude } from './claude-cli'
-import { FURNITURE_SYSTEM_PROMPT, furniturePrompt } from './furniture-prompts'
+import { FURNITURE_SYSTEM_PROMPT, furniturePrompt, looksPrompt } from './furniture-prompts'
 import { SYSTEM_PROMPT, analyzePrompt, generatePrompt } from './prompts'
 
-/** Room for every photo, plus the analysis and the measurements. */
+/** Room for every photo, plus the catalog, the analysis and the measurements. */
 const MAX_BODY_BYTES = PHOTO_LIMITS.count.max * PHOTO_LIMITS.base64Length + 1_000_000
 
 /** A request refused before it reaches Claude. */
@@ -65,7 +65,7 @@ type Ask = typeof askClaude
 const invalidRequest = () => new HttpError(400, 'Invalid request.')
 
 /** Turns the body of a request into the call to Claude it asks for; undefined if the path is unknown. */
-function prepare(path: string | undefined, body: unknown, ask: Ask): ((signal: AbortSignal) => Promise<PhotoAnalysis | GeneratedRoom | FurnitureAnswer>) | undefined {
+function prepare(path: string | undefined, body: unknown, ask: Ask): ((signal: AbortSignal) => Promise<PhotoAnalysis | GeneratedRoom | FurnitureAnswer | LooksAnswer>) | undefined {
   if (path === '/analyze') {
     const request = AnalyzeRequestSchema.safeParse(body)
     if (!request.success) throw invalidRequest()
@@ -84,10 +84,16 @@ function prepare(path: string | undefined, body: unknown, ask: Ask): ((signal: A
     const { photos } = request.data
     return (signal) => ask({ system: FURNITURE_SYSTEM_PROMPT, prompt: furniturePrompt(request.data), photos, schema: FurnitureAnswerSchema, signal })
   }
+  if (path === '/looks') {
+    const request = LooksRequestSchema.safeParse(body)
+    if (!request.success) throw invalidRequest()
+    const { photos } = request.data
+    return (signal) => ask({ system: FURNITURE_SYSTEM_PROMPT, prompt: looksPrompt(request.data), photos, schema: LooksAnswerSchema, signal })
+  }
   return undefined
 }
 
-/** The HTTP side of the relay, mounted on RELAY_PATH: `POST /analyze` and `POST /generate` for a room, `POST /furniture` for one piece. */
+/** The HTTP side of the relay, mounted on RELAY_PATH: `POST /analyze`, `POST /generate` and `POST /looks` for a room, `POST /furniture` for one piece. */
 export function createHandler(ask: Ask = askClaude): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   /** The call in progress. A cancelled one no longer counts, even if its process takes a moment to stop. */
   let current: AbortSignal | undefined

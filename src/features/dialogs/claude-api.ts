@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import { FurnitureAnswerSchema, type FurnitureAnswer, type FurnitureRequest } from '@/domain/photo-furniture'
+import { FurnitureAnswerSchema, LooksAnswerSchema, type FurnitureAnswer, type FurnitureRequest, type LooksAnswer, type LooksRequest } from '@/domain/photo-furniture'
 import {
   GeneratedRoomSchema,
   PhotoAnalysisSchema,
@@ -47,3 +47,7 @@ export const generateRoom = (request: GenerateRequest, signal: AbortSignal): Pro
 /** Asks Claude for the detailed look of a piece of furniture, from its photos or from a change the user wants. */
 export const describeFurniture = (request: FurnitureRequest, signal: AbortSignal): Promise<FurnitureAnswer> =>
   post('/furniture', request, FurnitureAnswerSchema, signal)
+
+/** Asks Claude for the detailed looks of some furniture of a room, from the photos of the room. */
+export const detailFurniture = (request: LooksRequest, signal: AbortSignal): Promise<LooksAnswer> =>
+  post('/looks', request, LooksAnswerSchema, signal)

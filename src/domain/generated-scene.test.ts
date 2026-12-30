@@ -139,4 +139,15 @@ describe('generatedScene', () => {
     expect(scene.room.walls).toHaveLength(1)
     expect(scene.room.walls[0].thickness).toBe(2)
   })
+
+  it('places the furniture the user already has as it is, and tells the new pieces apart', () => {
+    const [owned] = build({ furniture: [desk] }).models
+    const kept = { ...owned, size: [140, 70, 74] as [number, number, number], name: 'My desk' }
+    const measurements: Measurement[] = [{ itemKey: 'desk', dimension: 'width', value: 100 }]
+    const furniture = [desk, { ...desk, name: 'Second desk' }, { ...desk, key: 'chair', name: 'Chair' }]
+    const { models, rooms, created } = generatedScene(room, { ...empty, furniture }, measurements, new Map([['desk', kept]]))
+    expect(models).toMatchObject([kept, { name: 'Chair' }])
+    expect(created).toEqual([{ itemKey: 'chair', model: models[1] }])
+    expect(rooms[0].layouts[0].instances.map((i) => i.modelId)).toEqual([kept.id, kept.id, models[1].id])
+  })
 })

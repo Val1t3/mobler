@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { emptyScene } from '@/domain/catalog'
 import type { GeneratedRoom, PhotoAnalysis } from '@/domain/photo-room'
 import { rectangleOutline, roomSize } from '@/domain/room'
 import { currentLayoutOf } from '@/domain/scene'
@@ -64,18 +65,21 @@ afterEach(() => void vi.unstubAllGlobals())
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
 const photo = (name: string) => new File(['x'], name, { type: 'image/jpeg' })
 
-/** Accepts the shape of the room as it is shown. */
+/** Accepts the shape of the room as it is shown, then the furniture, when there is a catalog to look in. */
 async function confirmShape() {
   await userEvent.click(await screen.findByRole('button', { name: 'Confirm the shape' }))
+  const confirm = screen.queryByRole('button', { name: 'Confirm the furniture' })
+  if (confirm) await userEvent.click(confirm)
 }
 
-/** Opens "From photos" with one photo. */
-async function openPhotos() {
+/** Opens "From photos" with one photo, without the details of the new furniture unless asked. */
+async function openPhotos({ detailed = false } = {}) {
   act(() => ui().openDialog({ type: 'room' }))
   const view = render(<AppDialogs FurniturePreview={PreviewStub} />)
   await click('From photos')
   await userEvent.upload(screen.getByLabelText('Photos'), photo('one.jpg'))
   await screen.findByRole('img', { name: 'one.jpg' })
+  if (!detailed) await userEvent.click(screen.getByLabelText('Detail the new furniture in 3D (takes longer)'))
   return view
 }
 
@@ -93,9 +97,12 @@ describe('a room from photos', () => {
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/room-from-photos/analyze', '/api/room-from-photos/generate'])
     const base = { room: { length: 420, width: 360, height: 250 }, photos: [{ mediaType: 'image/jpeg', data: 'AAAA' }] }
-    expect(sentBody(0)).toEqual(base)
+    expect(sentBody(0)).toMatchObject(base)
+    const [{ id, name, category, size, color }] = initialLayout.models
+    expect(sentBody(0).catalog).toHaveLength(5)
+    expect(sentBody(0).catalog[0]).toEqual({ id, name, category, size, color })
     // The depth was left empty: Claude estimates it.
-    expect(sentBody(1)).toEqual({ ...base, outline: rectangleOutline(420, 360), analysis, measurements: [{ itemKey: 'the desk', dimension: 'width', value: 143.5 }] })
+    expect(sentBody(1)).toEqual({ ...base, outline: rectangleOutline(420, 360), analysis, measurements: [{ itemKey: 'the desk', dimension: 'width', value: 143.5 }], owned: [] })
 
     const { models, scene, history } = layout()
     expect(models.slice(5)).toMatchObject([{ name: 'Desk', size: [143.5, 60, 75] }])
@@ -179,6 +186,8 @@ describe('a room from photos', () => {
     await click('Generate the room')
     expect(await screen.findByText('Your Claude plan has reached its usage limit.')).toBeInTheDocument()
     await click('Back')
+    expect(screen.getByRole('heading', { name: 'Furniture you already have' })).toBeInTheDocument()
+    await click('Back')
     expect(screen.getByRole('heading', { name: 'Shape of the room' })).toBeInTheDocument()
     await click('Back')
     expect(screen.getByRole('img', { name: 'one.jpg' })).toBeInTheDocument()
@@ -217,7 +226,129 @@ describe('a room from photos', () => {
   })
 })
 
+describe('the furniture the user already has', () => {
+  const [sofa, , , table] = initialLayout.models
+  const items: PhotoAnalysis['items'] = [
+    { key: 'sofa', kind: 'furniture', name: 'Blue sofa', description: 'Three seats', location: 'Left wall', catalogId: sofa.id },
+    { key: 'the desk', kind: 'furniture', name: 'Desk', description: 'Wooden', location: 'Top wall', catalogId: 'unknown' },
+    { key: 'window', kind: 'window', name: 'Window', description: 'Large', location: 'Top wall' },
+  ]
+  const measurements: PhotoAnalysis['measurements'] = [{ itemKey: 'sofa', dimension: 'width', hint: 'Along the wall.' }]
+  const seen = { ...analysis, items, measurements }
+  const answer: GeneratedRoom = {
+    ...generated,
+    furniture: [{ ...generated.furniture[0], key: 'sofa', name: 'Sofa', width: 50, placements: [{ x: 210, y: 200, rotation: 0 }] }, ...generated.furniture],
+  }
+
+  async function openMatching() {
+    fetchMock.mockResolvedValueOnce(json(seen))
+    await openPhotos()
+    await click('Analyze the photos')
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm the shape' }))
+  }
+
+  it('is proposed by Claude, and used as it is, without asking to measure it', async () => {
+    await openMatching()
+    expect(screen.getByLabelText('Blue sofa')).toHaveValue(sofa.id)
+    expect(screen.getByLabelText('Blue sofa')).toHaveAccessibleDescription('Three seats')
+    expect(screen.getByLabelText('Desk')).toHaveValue('')
+    expect(screen.queryByLabelText('Window')).not.toBeInTheDocument()
+    fetchMock.mockResolvedValueOnce(json(answer))
+    await click('Confirm the furniture')
+    await waitFor(() => expect(ui().dialog).toBeNull())
+    expect(sentBody(1).owned).toMatchObject([{ itemKey: 'sofa', name: sofa.name, size: sofa.size }])
+    expect(layout().models.map((m) => m.name)).toEqual([...initialLayout.models.map((m) => m.name), 'Desk'])
+    expect(layout().models[0]).toEqual(sofa)
+    expect(currentLayoutOf(layout().scene).instances.map((i) => i.modelId)).toEqual([sofa.id, layout().models[5].id])
+  })
+
+  it('is used as it is in the end, when another tab changed it in the meantime', async () => {
+    await openMatching()
+    let answerNow = (_answer: Response) => {}
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answerNow = resolve)))
+    await click('Confirm the furniture')
+    act(() => useLayoutStore.setState({ models: layout().models.map((m) => (m.id === sofa.id ? { ...m, color: '#123456' } : m)) }))
+    await act(async () => answerNow(json(answer)))
+    await waitFor(() => expect(ui().dialog).toBeNull())
+    expect(layout().models).toHaveLength(6)
+    expect(layout().models[0].color).toBe('#123456')
+    expect(currentLayoutOf(layout().scene).instances[0].modelId).toBe(sofa.id)
+  })
+
+  it('is up to the user, who can pick another piece or none', async () => {
+    await openMatching()
+    await userEvent.selectOptions(screen.getByLabelText('Desk'), table.id)
+    await userEvent.selectOptions(screen.getByLabelText('Blue sofa'), 'New furniture')
+    await click('Confirm the furniture')
+    // The sofa is new: its width is asked for after all.
+    expect(await screen.findByLabelText('Blue sofa — width (cm)')).toBeInTheDocument()
+    await click('Back')
+    expect(screen.getByLabelText('Desk')).toHaveValue(table.id)
+    await click('Confirm the furniture')
+    fetchMock.mockResolvedValueOnce(json(answer))
+    await click('Generate the room')
+    await waitFor(() => expect(ui().dialog).toBeNull())
+    expect(sentBody(1).owned).toMatchObject([{ itemKey: 'the desk', name: table.name }])
+    expect(layout().models.slice(5)).toMatchObject([{ name: 'Sofa' }])
+  })
+})
+
+describe('the details of the new furniture', () => {
+  const seat = { type: 'block', name: 'seat', material: 'wood', at: [0, 0, 0], size: [10, 10, 10], radius: 0, tilt: 0 }
+  const many = (count: number): GeneratedRoom => ({
+    ...generated,
+    furniture: Array.from({ length: count }, (_, k) => ({ ...generated.furniture[0], key: `piece-${k}`, name: `Piece ${k}` })),
+  })
+  /** Details every piece it is asked for. */
+  const detail: typeof fetch = async (_, init) =>
+    json({ pieces: JSON.parse(String(init?.body)).pieces.map(({ id }: { id: string }) => ({ id, color: '#123456', parts: [seat] })) })
+
+  async function generate(room: GeneratedRoom, ...then: (typeof fetch)[]) {
+    fetchMock.mockResolvedValueOnce(json({ ...analysis, measurements: [] })).mockResolvedValueOnce(json(room))
+    for (const answer of then) fetchMock.mockImplementationOnce(answer)
+    await openPhotos({ detailed: true })
+    await click('Analyze the photos')
+    await confirmShape()
+  }
+  const looks = () => layout().models.slice(5).map((m) => m.look !== null)
+
+  it('come 8 pieces at a time, with their final sizes, before the room is added', async () => {
+    fetchMock.mockImplementation(detail)
+    await generate({ ...many(9), furniture: [...generated.furniture, ...many(8).furniture] })
+    await waitFor(() => expect(ui().dialog).toBeNull())
+    expect(fetchMock.mock.calls.slice(2).map(([url]) => url)).toEqual(Array(2).fill('/api/room-from-photos/looks'))
+    expect(sentBody(2).pieces).toHaveLength(8)
+    expect(sentBody(2).pieces[0]).toMatchObject({ name: 'Desk', size: [120, 60, 75], shape: 'box', description: 'Wooden Top wall' })
+    expect(sentBody(3).pieces).toHaveLength(1)
+    expect(looks()).toEqual(Array(9).fill(true))
+    expect(layout().models[5]).toMatchObject({ color: '#123456', look: [seat] })
+    expect(ui().flash?.message).toBe('9 pieces placed from your photos: check the positions and the sizes.')
+    expect(layout().history.past).toHaveLength(0)
+  })
+
+  it('are kept when a later call fails, and the room is built all the same', async () => {
+    await generate(many(10), detail, async () => json({ error: 'Your Claude plan has reached its usage limit.' }, 502))
+    await waitFor(() => expect(ui().dialog).toBeNull())
+    expect(looks()).toEqual([...Array(8).fill(true), false, false])
+    expect(ui().flash?.message).toMatch(/2 new pieces keep a simple shape: Your Claude plan has reached its usage limit\.$/)
+  })
+
+  it.each(['the button', 'Escape'])('can be skipped with %s', async (way) => {
+    fetchMock.mockImplementation(pending)
+    await generate(generated)
+    expect(await screen.findByText('Piece 1 of 1')).toBeInTheDocument()
+    expect(layout().scene).toBe(initialLayout.scene)
+    await (way === 'Escape' ? userEvent.keyboard('{Escape}') : click('Skip the details'))
+    await waitFor(() => expect(ui().dialog).toBeNull())
+    expect(looks()).toEqual([false])
+    expect(ui().flash?.message).toMatch(/1 new piece keeps a simple shape\.$/)
+  })
+})
+
 describe('the shape of the room seen in the photos', () => {
+  // Without a catalog, there is no furniture to look for in it.
+  beforeEach(() => useLayoutStore.setState({ models: [], scene: emptyScene({ name: 'Empty', length: 400, width: 300, height: 250 }) }))
+
   const corners = [[0, 0], [220, 0], [220, 160], [420, 160], [420, 360], [0, 360]]
   const lAnalysis = { ...analysis, measurements: [], shape: { corners: corners.map(([x, y]) => ({ x, y })), explanation: 'The kitchen is in a recess.' } }
 

@@ -6,7 +6,7 @@ import { fitInRoom } from './geometry/collision'
 import { clamp, round1, type Point } from './geometry/math'
 import { hostSegment, nearestHost, positionAlong } from './geometry/openings'
 import { MIN_OPENING_WIDTH, OPENING_LIMITS, roomSide, type Opening } from './opening'
-import { measurementId, type Dimension, type GeneratedRoom, type Measurement } from './photo-room'
+import { measurementId, type Dimension, type GeneratedRoom, type Measurement, type OwnedFurniture } from './photo-room'
 import { roomSize, type Room } from './room'
 import type { FurnishedRooms } from './rooms-file'
 import { HALF_WALL_HEIGHT, WALL_LIMITS, type Wall } from './wall'
@@ -17,6 +17,10 @@ type RoomShell = Pick<Room, 'name' | 'height' | 'outline'>
 
 /** The value the user measured for an item, if any. */
 type Measured = (key: string, dimension: Dimension) => number | undefined
+
+export interface GeneratedScene extends FurnishedRooms {
+  created: { itemKey: string; model: FurnitureModel }[]
+}
 
 const within = (value: number, { min, max }: { min: number; max: number }) => round1(clamp(value, min, max))
 
@@ -85,16 +89,17 @@ const toWall = ({ x1, y1, x2, y2, thickness, type }: GeneratedRoom['walls'][numb
 })
 
 /**
- * A room generated from photos, and its furniture. The shape of the room and the measurements
+ * A room generated from photos, and its furniture: the models the user already has (`owned`, by item key), as they are,
+ * and new ones, listed in `created` with the item they come from. The shape of the room and the measurements
  * are the user's: they replace whatever Claude answered. The scene is not valid yet (a wall may
  * leave the room, a window its wall): it enters the store through `importRooms`, whose parser
  * (`parseScene`) repairs these.
  */
-export function generatedScene(room: RoomShell, generated: GeneratedRoom, measurements: readonly Measurement[]): FurnishedRooms {
+export function generatedScene(room: RoomShell, generated: GeneratedRoom, measurements: readonly Measurement[], owned: OwnedFurniture = new Map()): GeneratedScene {
   const values = new Map(measurements.map((m) => [measurementId(m), m.value]))
   const measured: Measured = (itemKey, dimension) => values.get(measurementId({ itemKey, dimension }))
   const scene = emptyScene({ ...room, ...roomSize(room) })
-  const furniture = generated.furniture.map((piece) => ({ piece, model: toModel(piece, measured) }))
+  const furniture = generated.furniture.map((piece) => ({ piece, model: owned.get(piece.key) ?? toModel(piece, measured) }))
   const furnished = {
     ...scene,
     room: {
@@ -108,5 +113,10 @@ export function generatedScene(room: RoomShell, generated: GeneratedRoom, measur
       instances: furniture.flatMap(({ piece, model }) => piece.placements.map((p) => ({ ...fitInRoom({ ...p, x: round1(p.x), y: round1(p.y) }, model, room.outline), id: createId('i'), modelId: model.id }))),
     })),
   }
-  return { models: furniture.map(({ model }) => model), rooms: [furnished] }
+  return {
+    // An owned model comes with the room, which has to be complete: the import finds it in the catalog.
+    models: [...new Set(furniture.map(({ model }) => model))],
+    rooms: [furnished],
+    created: furniture.flatMap(({ piece, model }) => (owned.has(piece.key) ? [] : [{ itemKey: piece.key, model }])),
+  }
 }

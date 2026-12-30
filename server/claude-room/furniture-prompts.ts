@@ -1,5 +1,5 @@
 import { LOOK_LIMITS } from '@/domain/furniture-look'
-import type { FurnitureRequest } from '@/domain/photo-furniture'
+import { BATCH_PARTS, type FurnitureRequest, type LooksRequest } from '@/domain/photo-furniture'
 
 /** How a piece of furniture is described with simple parts. */
 export const FURNITURE_SYSTEM_PROMPT = `You rebuild a real piece of furniture as a simple 3D model made of basic parts, from photos, for an interior layout tool. The style is that of The Sims: simplified, but recognizable at first glance.
@@ -57,4 +57,17 @@ ${JSON.stringify(correction.look)}`,
     )
   }
   return lines.filter(Boolean).join('\n\n')
+}
+
+/** Several pieces of one room at once, with fewer parts each than a piece on its own. */
+export function looksPrompt({ photos, pieces }: LooksRequest): string {
+  const described = pieces.map(
+    ({ id, name, description, size, ...outline }) =>
+      `- id ${JSON.stringify(id)}: ${JSON.stringify(name)}, ${size.join(' × ')} cm (width × depth × height). ${describeOutline(outline)}${description ? ` Seen in the photos: ${JSON.stringify(description)}` : ''}`,
+  )
+  return `The ${photos.length === 1 ? 'photo shows a room' : `${photos.length} photos show the same room`}. Rebuild these ${pieces.length} pieces of its furniture, each one as a model of its own, in its own box:
+
+${described.join('\n')}
+
+Their dimensions and outlines are exact. Answer every piece once, with its id. Use ${BATCH_PARTS} parts at most for each one: keep those that make it recognizable. If something hides a piece, complete it the usual way.`
 }

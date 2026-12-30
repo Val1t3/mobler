@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { furnitureItems } from '@/domain/photo-room'
 import type { RoomDraft } from '@/domain/room'
 import { GenerationProgress } from './GenerationProgress'
+import { MatchingForm } from './MatchingForm'
 import { MeasurementsForm } from './MeasurementsForm'
 import type { PreparedPhoto } from './photo-files'
 import { PhotoRoomForm } from './PhotoRoomForm'
@@ -19,7 +21,7 @@ interface PhotoRoomStepsProps {
 
 /** "From photos": the form or the progress of the current step. What was typed survives a failure and "Back". */
 export function PhotoRoomSteps({ photoRoom, values, onChange, photos, onPhotosChange, onBack }: PhotoRoomStepsProps) {
-  const { step, shape, reshape, analyze, confirmShape, generate, cancel, back } = photoRoom
+  const { step, shape, reshape, matches, match, detailed, setDetailed, analyze, confirmShape, confirmFurniture, generate, cancel, back } = photoRoom
   const [measured, setMeasured] = useState<Readonly<Record<string, number>>>({})
   switch (step.type) {
     case 'photos':
@@ -29,6 +31,8 @@ export function PhotoRoomSteps({ photoRoom, values, onChange, photos, onPhotosCh
           onChange={onChange}
           photos={photos}
           onPhotosChange={onPhotosChange}
+          detailed={detailed}
+          onDetailedChange={setDetailed}
           error={step.error}
           onBack={onBack}
           onSubmit={() => {
@@ -52,6 +56,17 @@ export function PhotoRoomSteps({ photoRoom, values, onChange, photos, onPhotosCh
           />
         )
       )
+    case 'furniture':
+      return (
+        <MatchingForm
+          items={furnitureItems(step.analysis)}
+          matches={matches}
+          onChange={match}
+          error={step.error}
+          onBack={back}
+          onConfirm={() => void confirmFurniture(values, photos, step.analysis)}
+        />
+      )
     case 'measurements':
       return (
         <MeasurementsForm
@@ -66,6 +81,8 @@ export function PhotoRoomSteps({ photoRoom, values, onChange, photos, onPhotosCh
     case 'analyzing':
     case 'generating':
       return <GenerationProgress key={step.type} step={step.type} onCancel={cancel} />
+    case 'detailing':
+      return <GenerationProgress key={step.type} step={step.type} progress={step.progress} cancelLabel="Skip the details" onCancel={cancel} />
     default: {
       const unknown: never = step
       return unknown
