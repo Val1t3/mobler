@@ -1,18 +1,20 @@
 import { z } from 'zod'
-import { safeColor } from '@/lib/color'
+import { FALLBACK_COLOR, safeColor } from '@/lib/color'
 import { LOOK_LIMITS, LookSchema, PartShapeSchema, readableLook, type Look } from './furniture-look'
 import { CategorySchema, FURNITURE_LIMITS, FurnitureModelSchema, type FurnitureModel } from './furniture-model'
 import { defaultSeatDepth, seatDepthOf } from './geometry/furniture'
 import { clamp, round1 } from './geometry/math'
-import { PhotoSchema } from './photo-room'
+import { PhotoSchema, PhotosSchema } from './photo-room'
 
 /*
  * What the browser and the local relay (server/claude-room) exchange to give a piece of furniture its detailed look, from
- * photos or from a request of the user. Every length is in cm. The descriptions are read by Claude, as part of the JSON
+ * photos or from a request of the user, or to detail the new furniture of a room. Every length is in cm. The descriptions are read by Claude, as part of the JSON
  * schema of its answer.
  */
 
 export const FURNITURE_PHOTO_LIMITS = { photos: 4, subject: 200, instruction: 500 } as const
+
+const OutlineSchema = FurnitureModelSchema.pick({ shape: true, seatDepth: true, returnSide: true })
 
 const knownLength = z.number().min(FURNITURE_LIMITS.size.min).max(FURNITURE_LIMITS.size.max).nullable()
 
@@ -25,7 +27,7 @@ export const FurnitureRequestSchema = z
     /** Width, depth and height, exact; null for those Claude has to estimate. */
     size: z.tuple([knownLength, knownLength, knownLength]),
     /** The outline the piece has on the plan, which its look has to match; null if Claude has to find it. */
-    outline: FurnitureModelSchema.pick({ shape: true, seatDepth: true, returnSide: true }).nullable(),
+    outline: OutlineSchema.nullable(),
     /** What the user wants to change in the look the piece has. */
     correction: z
       .object({
@@ -85,4 +87,46 @@ export function describedFurniture(answer: FurnitureAnswer, { size: known, outli
     color: safeColor(answer.color),
     look,
   }
+}
+
+/** Pieces detailed in one call: more of them could take longer than the relay waits. */
+export const LOOKS_BATCH = 8
+/** Parts asked for each of them, fewer than for a piece on its own. */
+export const BATCH_PARTS = 12
+
+const PieceSchema = OutlineSchema.extend({
+  id: z.string().min(1),
+  name: FurnitureModelSchema.shape.name,
+  /** What it looks like and where it stands, from the analysis of the photos. */
+  description: z.string().max(1100),
+  size: FurnitureModelSchema.shape.size,
+})
+export type PieceToDetail = z.infer<typeof PieceSchema>
+
+/** The photos of a room, and some of its furniture to be detailed, whose sizes are final. */
+export const LooksRequestSchema = z.object({ photos: PhotosSchema, pieces: z.array(PieceSchema).min(1).max(LOOKS_BATCH) })
+export type LooksRequest = z.infer<typeof LooksRequestSchema>
+
+export const LooksAnswerSchema = z.object({
+  pieces: z
+    .array(
+      z.object({
+        id: z.string().describe('Id of the piece, as given'),
+        color: z.string().describe('Main color, as #rrggbb'),
+        parts: z.array(PartShapeSchema).max(LOOK_LIMITS.parts.max),
+      }),
+    )
+    .max(LOOKS_BATCH),
+})
+export type LooksAnswer = z.infer<typeof LooksAnswerSchema>
+
+/** The models with the looks Claude gave them. One that it left out, or none of whose parts can be shown, stays as it is. */
+export function withLooks(models: readonly FurnitureModel[], { pieces }: LooksAnswer): FurnitureModel[] {
+  return models.map((model) => {
+    const piece = pieces.find((p) => p.id === model.id)
+    const look = piece && readableLook(piece.parts)
+    if (!look) return model
+    const color = safeColor(piece.color)
+    return { ...model, look, color: color === FALLBACK_COLOR ? model.color : color }
+  })
 }

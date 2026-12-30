@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { lengthRangeTag } from '@/lib/length-tags'
-import { CategorySchema, FURNITURE_LIMITS, ShapeSchema } from './furniture-model'
+import { CategorySchema, FURNITURE_LIMITS, FurnitureModelSchema, ShapeSchema, type FurnitureModel } from './furniture-model'
 import { OPENING_LIMITS } from './opening'
 import { distance, round1, type Point } from './geometry/math'
 import { OUTLINE_LIMITS, clockwise, interiorAngle, isRectangle, outlineBox, outlineProblem } from './geometry/outline'
@@ -31,7 +31,7 @@ export const PhotoSchema = z.object({
 })
 export type Photo = z.infer<typeof PhotoSchema>
 
-const PhotosSchema = z.array(PhotoSchema).min(PHOTO_LIMITS.count.min).max(PHOTO_LIMITS.count.max)
+export const PhotosSchema = z.array(PhotoSchema).min(PHOTO_LIMITS.count.min).max(PHOTO_LIMITS.count.max)
 
 const ItemKeySchema = z.string().min(1).max(60).describe('Short unique key of the item, such as "desk" or "window-1"')
 
@@ -41,6 +41,7 @@ const PhotoItemSchema = z.object({
   name: z.string().min(1).max(60).describe('Name shown to the user, such as "Desk" or "Left window"'),
   description: z.string().max(500).describe('What it looks like: shape, color, estimated size, how many copies'),
   location: z.string().max(500).describe('Where it stands on the plan: which wall, how far from which corner, which way it faces. Name a wall by what stands on it: the user may still change the shape of the room'),
+  catalogId: z.string().optional().describe('Furniture only: id of the piece of the user\'s catalog that is clearly this one. Left out when there is a doubt'),
 })
 export type PhotoItem = z.infer<typeof PhotoItemSchema>
 
@@ -76,15 +77,25 @@ export type PhotoAnalysis = z.infer<typeof PhotoAnalysisSchema>
 const MeasurementSchema = z.object({ itemKey: ItemKeySchema, dimension: DimensionSchema, value: z.number().nonnegative() })
 export type Measurement = z.infer<typeof MeasurementSchema>
 
-export const AnalyzeRequestSchema = z.object({ room: RoomSizeSchema, photos: PhotosSchema })
+/** A piece of the user's catalog, as Claude needs it to recognize it in the photos. */
+const CatalogEntrySchema = FurnitureModelSchema.pick({ id: true, name: true, category: true, size: true, color: true })
+
+/** A piece of the photos that is already in the catalog: its dimensions and its outline are exact. */
+const OwnedItemSchema = FurnitureModelSchema.pick({ name: true, shape: true, size: true, seatDepth: true, returnSide: true }).extend({ itemKey: ItemKeySchema })
+
+const PhotographedRoomSchema = z.object({ room: RoomSizeSchema, photos: PhotosSchema })
+export type PhotographedRoom = z.infer<typeof PhotographedRoomSchema>
+
+export const AnalyzeRequestSchema = PhotographedRoomSchema.extend({ catalog: z.array(CatalogEntrySchema) })
 export type AnalyzeRequest = z.infer<typeof AnalyzeRequestSchema>
 
 /** The calls keep no session: the second one sends everything again, with the first answer. */
-export const GenerateRequestSchema = AnalyzeRequestSchema.extend({
+export const GenerateRequestSchema = PhotographedRoomSchema.extend({
   /** The shape of the room, confirmed or corrected by the user. */
   outline: DrawnOutlineSchema,
   analysis: PhotoAnalysisSchema,
   measurements: z.array(MeasurementSchema).max(MAX_MEASUREMENTS),
+  owned: z.array(OwnedItemSchema),
 })
 export type GenerateRequest = z.infer<typeof GenerateRequestSchema>
 
@@ -176,14 +187,39 @@ export interface MeasurementField extends MeasurementRequest {
   limits: { min: number; max: number }
 }
 
-/** What to ask the user: the measurements requested by Claude, without the repeated ones and those that match no item. */
-export function measurementFields({ items, measurements }: PhotoAnalysis): MeasurementField[] {
+/** The pieces of the photos that the user already has: the catalog model of each one, by item key. */
+export type OwnedFurniture = ReadonlyMap<string, FurnitureModel>
+
+/** The furniture seen in the photos, each key once. */
+export const furnitureItems = ({ items }: PhotoAnalysis): PhotoItem[] =>
+  items.filter((item, k) => item.kind === 'furniture' && items.findIndex((i) => i.key === item.key) === k)
+
+/** What Claude is told of the catalog. */
+export const catalogEntries = (models: readonly FurnitureModel[]): AnalyzeRequest['catalog'] =>
+  models.map(({ id, name, category, size, color }) => ({ id, name, category, size, color }))
+
+/** The catalog model that Claude recognized for each piece, by item key; an id that is not in the catalog is ignored. */
+export const proposedMatches = (analysis: PhotoAnalysis, models: readonly FurnitureModel[]): ReadonlyMap<string, string> =>
+  new Map(furnitureItems(analysis).flatMap(({ key, catalogId }) => (models.some((m) => m.id === catalogId) && catalogId !== undefined ? [[key, catalogId]] : [])))
+
+/** The models behind the matches the user confirmed. */
+export const ownedFurniture = (matches: ReadonlyMap<string, string>, models: readonly FurnitureModel[]): OwnedFurniture =>
+  new Map([...matches].flatMap(([key, id]) => models.filter((m) => m.id === id).map((m) => [key, m] as const)))
+
+export const ownedItems = (owned: OwnedFurniture): GenerateRequest['owned'] =>
+  [...owned].map(([itemKey, { name, shape, size, seatDepth, returnSide }]) => ({ itemKey, name, shape, size, seatDepth, returnSide }))
+
+/**
+ * What to ask the user: the measurements requested by Claude, without the repeated ones, those that match no item
+ * and those of the furniture they already have.
+ */
+export function measurementFields({ items, measurements }: PhotoAnalysis, owned?: Pick<OwnedFurniture, 'has'>): MeasurementField[] {
   const fields = new Map<string, MeasurementField>()
   for (const request of measurements) {
     const item = items.find((i) => i.key === request.itemKey)
     const limits = item && dimensionLimits(item.kind, request.dimension)
     const id = measurementId(request)
-    if (item && limits && !fields.has(id)) fields.set(id, { ...request, id, item, limits })
+    if (item && limits && !owned?.has(item.key) && !fields.has(id)) fields.set(id, { ...request, id, item, limits })
   }
   return [...fields.values()]
 }

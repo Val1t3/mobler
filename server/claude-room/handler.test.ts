@@ -43,7 +43,7 @@ interface Call {
 }
 
 /** Calls the relay with node:http: unlike fetch, it can send any Host and Origin. */
-function call({ path = '/analyze', method = 'POST', body = { room, photos }, headers, signal }: Call = {}) {
+function call({ path = '/analyze', method = 'POST', body = { room, photos, catalog: [] }, headers, signal }: Call = {}) {
   return new Promise<{ status: number | undefined; body: unknown }>((resolve, reject) => {
     const own = { 'Content-Type': 'application/json', Host: `localhost:${port}`, Origin: `http://localhost:${port}` }
     const req = request({ host: '127.0.0.1', port, path, method, headers: { ...own, ...headers }, signal }, (res) => {
@@ -65,7 +65,7 @@ describe('the relay', () => {
   it('gives Claude the walls confirmed by the user, not the shape it saw', async () => {
     ask.mockResolvedValue(generated)
     const outline = [[0, 0], [400, 0], [400, 150], [250, 300], [0, 300]]
-    await call({ path: '/generate', body: { room, photos, outline, analysis, measurements: [] } })
+    await call({ path: '/generate', body: { room, photos, outline, analysis, measurements: [], owned: [] } })
     const { prompt } = ask.mock.calls[0][0]
     expect(prompt).toContain('- wall 1: from (0, 0) to (400, 0), 400 long, its outer face towards the top of the plan; a piece with its back against it has rotation 0')
     expect(prompt).toContain('- wall 3: from (400, 150) to (250, 300), 212.1 long, its outer face towards the ')
@@ -77,10 +77,33 @@ describe('the relay', () => {
     ask.mockResolvedValue(generated)
     const outline = corners.map(({ x, y }) => [x, y])
     const measurements = [{ itemKey: 'desk', dimension: 'width', value: 143.5 }]
-    expect(await call({ path: '/generate', body: { room, photos, outline, analysis, measurements } })).toEqual({ status: 200, body: generated })
+    expect(await call({ path: '/generate', body: { room, photos, outline, analysis, measurements, owned: [] } })).toEqual({ status: 200, body: generated })
     const { prompt } = ask.mock.calls[0][0]
     expect(prompt).toContain('The window is on top.')
     expect(prompt).toContain('143.5')
+  })
+
+  it('looks for the furniture of the user in the photos, then uses the pieces they confirmed as they are', async () => {
+    ask.mockResolvedValue(analysis)
+    await call({ body: { room, photos, catalog: [{ id: 'm-1', name: 'Blue "sofa"', category: 'seating', size: [210, 92, 80], color: '#6f97c4' }] } })
+    expect(ask.mock.calls[0][0].prompt).toContain('- id "m-1": "Blue \\"sofa\\"", seating, 210 × 92 × 80, #6f97c4')
+    const outline = corners.map(({ x, y }) => [x, y])
+    const items = [{ key: 'sofa', kind: 'furniture', name: 'Sofa', description: '', location: '', catalogId: 'm-9' }]
+    const owned = [{ itemKey: 'sofa', name: 'Corner', shape: 'angle', size: [260, 180, 85], seatDepth: 95, returnSide: 'left' }]
+    expect((await call({ path: '/generate', body: { room, photos, outline, analysis: { ...analysis, items }, measurements: [], owned } })).status).toBe(200)
+    const { prompt } = ask.mock.calls[1][0]
+    expect(prompt).toContain('- key "sofa": "Corner", angle, 260 × 180 × 85, seat 95 deep, return on the left of the plan at rotation 0')
+    // Claude may have proposed another piece than the one the user confirmed.
+    expect(prompt).not.toContain('m-9')
+  })
+
+  it('details several pieces of a room at once', async () => {
+    const looks = { pieces: [] }
+    ask.mockResolvedValue(looks)
+    const piece = { id: 'm-1', name: 'Desk', description: 'Wooden, by the window', size: [120, 60, 75], shape: 'box', seatDepth: 90, returnSide: 'right' }
+    expect(await call({ path: '/looks', body: { photos, pieces: [piece] } })).toEqual({ status: 200, body: looks })
+    expect(ask.mock.calls[0][0].prompt).toContain('- id "m-1": "Desk", 120 × 60 × 75 cm (width × depth × height). Seen from above, it fits a rectangle. Seen in the photos: "Wooden, by the window"')
+    expect((await call({ path: '/looks', body: { photos, pieces: Array(9).fill(piece) } })).status).toBe(400)
   })
 
   it('describes a piece of furniture, from what is known of it', async () => {

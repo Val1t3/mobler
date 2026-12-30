@@ -66,7 +66,7 @@ A new room is a rectangle. On the plan, click one of its walls, then:
 
 ## A room from photos
 
-**New room → From photos** takes 1 to 8 photos and the dimensions of the room. Claude lists what it sees and draws the shape of the room, a rectangle unless the photos show something else. You confirm that shape, or correct it on the drawing. Claude then asks for a few measurements, and places the furniture, the windows and the doors. Check the result: it is an estimate, except for what you measured.
+**New room → From photos** takes 1 to 8 photos and the dimensions of the room. Claude lists what it sees and draws the shape of the room, a rectangle unless the photos show something else. You confirm that shape, or correct it on the drawing. Claude also looks for the furniture you already have in your catalog: you check its choices, and these pieces keep their dimensions and their look. It then asks for a few measurements, places the furniture, the windows and the doors, and details the new pieces in 3D. You can skip these details, or leave them out from the start: the room is built all the same. Check the result: it is an estimate, except for what you measured.
 
 ## Furniture from photos
 

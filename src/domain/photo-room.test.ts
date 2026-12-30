@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { createModel } from './catalog'
 import type { Point } from './geometry/math'
-import { DimensionSchema, GenerateRequestSchema, GeneratedRoomSchema, PhotoAnalysisSchema, dimensionLimits, estimatedOutline, measurementError, measurementFields, type PhotoAnalysis } from './photo-room'
+import { DimensionSchema, GenerateRequestSchema, GeneratedRoomSchema, PhotoAnalysisSchema, dimensionLimits, estimatedOutline, furnitureItems, measurementError, measurementFields, ownedFurniture, proposedMatches, type PhotoAnalysis } from './photo-room'
 import { rectangleOutline } from './room'
 
 const item = (key: string, kind: 'furniture' | 'window' | 'door') => ({ key, kind, name: key, description: '', location: '' })
@@ -80,9 +81,26 @@ describe('photo room', () => {
         outline: rectangleOutline(400, 300),
         analysis,
         measurements: [{ itemKey: 'window', dimension: 'sill', value }],
+        owned: [],
       }
       expect(GenerateRequestSchema.safeParse(request).success).toBe(true)
     }
+  })
+
+  it('keeps the matches Claude proposed only for the furniture, and for the pieces of the catalog', () => {
+    const [sofa, table] = [createModel({ name: 'Sofa', category: 'seating', size: [210, 92, 80] }), createModel({ name: 'Table', category: 'table', size: [180, 90, 75] })]
+    const items: PhotoAnalysis['items'] = [
+      { ...item('sofa', 'furniture'), catalogId: sofa.id },
+      { ...item('sofa', 'furniture'), catalogId: table.id },
+      { ...item('table', 'furniture'), catalogId: 'ghost' },
+      item('lamp', 'furniture'),
+      { ...item('window', 'window'), catalogId: table.id },
+    ]
+    const matches = proposedMatches({ ...analysis, items }, [sofa, table])
+    expect([...matches]).toEqual([['sofa', sofa.id]])
+    expect(furnitureItems({ ...analysis, items }).map((i) => i.key)).toEqual(['sofa', 'table', 'lamp'])
+    // Deleted from the catalog in the meantime.
+    expect(ownedFurniture(matches, [table]).size).toBe(0)
   })
 
   it('describes the answers of Claude as JSON schemas', () => {
