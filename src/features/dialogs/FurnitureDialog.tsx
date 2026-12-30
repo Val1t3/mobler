@@ -58,8 +58,10 @@ export function FurnitureDialog({ request, Preview }: { request: FurnitureDialog
   const otherRooms = otherRoomNames(uses)
   const [values, setValues] = useState(() => formValues(initialDraft(request, model)))
   const [place, setPlace] = useState(true)
-  const [confirming, setConfirming] = useState(false)
-  const draft = useFurnitureLook(model?.look ?? null)
+  const [confirming, setConfirming] = useState<'delete' | 'discard'>()
+  // Not compared with the store later: another tab that saves replaces every model there.
+  const [initialLook] = useState(model?.look ?? null)
+  const draft = useFurnitureLook(initialLook)
   const { step, look, photos, error, setError } = draft
   /** What the user calls the piece in their photos: its name, until they say more. */
   const [subject, setSubject] = useState<string>()
@@ -124,11 +126,14 @@ export function FurnitureDialog({ request, Preview }: { request: FurnitureDialog
     }
   }
 
+  /** Closes the form, but asks first if a look would be lost: it cost a call to Claude. */
+  const close = () => (look && look !== initialLook ? setConfirming('discard') : closeDialog())
+
   /** Escape first stops Claude, then leaves the photos, and only then closes the form. */
   const leave = () => {
     if (step === 'working') draft.cancel()
     else if (step === 'photos') draft.goTo('form')
-    else closeDialog()
+    else close()
   }
 
   return (
@@ -138,7 +143,7 @@ export function FurnitureDialog({ request, Preview }: { request: FurnitureDialog
           className={cn(DIALOG_CLASS, (look || step !== 'form') && 'sm:max-w-[560px]')}
           showCloseButton={false}
           // A click beside the dialog must not throw away the photos, nor a look that is not saved.
-          onInteractOutside={(e) => (step !== 'form' || photos.length > 0 || look !== (model?.look ?? null)) && e.preventDefault()}
+          onInteractOutside={(e) => (step !== 'form' || photos.length > 0 || look !== initialLook) && e.preventDefault()}
           {...returnFocus}
         >
           <DialogTitle className="text-2xl">{model ? `Edit “${model.name}”` : 'New furniture'}</DialogTitle>
@@ -184,12 +189,12 @@ export function FurnitureDialog({ request, Preview }: { request: FurnitureDialog
               <FormError message={error} />
               <DialogFooter className="sm:justify-start">
                 {editing && (
-                  <Button type="button" variant="ghost" className="rounded-full text-danger hover:text-danger" onClick={() => setConfirming(true)}>
+                  <Button type="button" variant="ghost" className="rounded-full text-danger hover:text-danger" onClick={() => setConfirming('delete')}>
                     Delete from the catalog
                   </Button>
                 )}
                 <span className="flex-1" />
-                <Button type="button" variant="outline" className="rounded-full" onClick={closeDialog}>
+                <Button type="button" variant="outline" className="rounded-full" onClick={close}>
                   Cancel
                 </Button>
                 <Button type="submit" className="rounded-full">
@@ -202,7 +207,7 @@ export function FurnitureDialog({ request, Preview }: { request: FurnitureDialog
       </Dialog>
       {editedId && (
         <ConfirmDialog
-          open={confirming}
+          open={confirming === 'delete'}
           title="Delete this furniture?"
           message={deleteMessage(model?.name ?? '', uses)}
           confirmLabel="Delete"
@@ -210,9 +215,17 @@ export function FurnitureDialog({ request, Preview }: { request: FurnitureDialog
             useUiStore.getState().closeDialog()
             useLayoutStore.getState().deleteModel(editedId)
           }}
-          onCancel={() => setConfirming(false)}
+          onCancel={() => setConfirming(undefined)}
         />
       )}
+      <ConfirmDialog
+        open={confirming === 'discard'}
+        title="Close without saving?"
+        message="The 3D look that Claude made is not saved: it would be lost."
+        confirmLabel="Close without saving"
+        onConfirm={closeDialog}
+        onCancel={() => setConfirming(undefined)}
+      />
     </>
   )
 }

@@ -129,6 +129,8 @@ interface UiState {
   fitRequest: number
   dialog: DialogRequest | null
   flash: Flash | null
+  /** A message of the status bar that stays until the user closes it, such as why something failed after a long wait. */
+  notice: string | null
 
   select: (selection: Selection | null) => void
   /** The building tools work on the plan: picking one shows it next to the 3D view if it was hidden. */
@@ -159,6 +161,9 @@ interface UiState {
   openDialog: (dialog: DialogRequest) => void
   closeDialog: () => void
   showFlash: (message: string) => void
+  /** Shows a message that stays until the user closes it, or another one takes its place. */
+  showNotice: (message: string) => void
+  closeNotice: () => void
   /** Hides the flash message, unless another one replaced it in the meantime. */
   clearFlash: (id: number) => void
 }
@@ -180,6 +185,7 @@ export const useUiStore = create<UiState>()(
       fitRequest: 0,
       dialog: null,
       flash: null,
+      notice: null,
 
       select: (selection) => set({ selection }),
       setTool: (tool) => set((s) => ({ tool, outlineDraft: [], viewMode: tool !== 'select' && s.viewMode === '3d' ? 'both' : s.viewMode })),
@@ -225,6 +231,8 @@ export const useUiStore = create<UiState>()(
       endCatalogDrag: () => set({ catalogDrag: null }),
       openDialog: (dialog) => set({ dialog }),
       closeDialog: () => set({ dialog: null }),
+      showNotice: (notice) => set({ notice }),
+      closeNotice: () => set({ notice: null }),
       showFlash: (message) => set((s) => ({ flash: { message, id: (s.flash?.id ?? 0) + 1 } })),
       clearFlash: (id) => set((s) => (s.flash?.id === id ? { flash: null } : s)),
     }),

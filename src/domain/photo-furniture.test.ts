@@ -1,4 +1,5 @@
-import { FurnitureRequestSchema, describedFurniture, type FurnitureAnswer, type FurnitureRequest } from './photo-furniture'
+import { createModel } from './catalog'
+import { FurnitureRequestSchema, describedFurniture, withLooks, type FurnitureAnswer, type FurnitureRequest } from './photo-furniture'
 
 const seat = { type: 'block', name: 'seat', material: 'fabric', at: [0, 0, 20], size: [100, 50, 20], radius: 2, tilt: 0 } as const
 const answer: FurnitureAnswer = {
@@ -68,5 +69,20 @@ describe('FurnitureRequestSchema', () => {
     ['a correction of nothing', { correction: { ...correction, look: [] } }],
   ])('refuses %s', (_, patch) => {
     expect(FurnitureRequestSchema.safeParse({ ...request, ...patch }).success).toBe(false)
+  })
+})
+
+describe('withLooks', () => {
+  const { id: _, ...draft } = createModel({ name: 'Bench', category: 'seating', size: [100, 50, 40], color: '#aa8855' })
+  const models = ['a', 'b', 'c'].map((id) => ({ ...draft, id }))
+  const parts = answer.parts
+
+  it('details the pieces Claude answered, and leaves the others alone', () => {
+    const pieces = [{ id: 'a', color: '#112233', parts }, { id: 'b', color: '#112233', parts: [] }, { id: 'ghost', color: '#112233', parts }]
+    expect(withLooks(models, { pieces })).toEqual([{ ...models[0], color: '#112233', look: [seat] }, models[1], models[2]])
+  })
+
+  it('keeps the color of the piece when the new one cannot be read', () => {
+    expect(withLooks(models, { pieces: [{ id: 'a', color: 'red', parts }] })[0].color).toBe('#aa8855')
   })
 })

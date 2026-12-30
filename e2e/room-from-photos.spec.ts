@@ -54,13 +54,14 @@ test.beforeEach(async ({ page }) => {
 })
 
 /** Opens "From photos" and adds a screenshot of the page as a photo. */
-async function openWithPhoto(page: Page) {
+async function openWithPhoto(page: Page, { detailed = false } = {}) {
   const buffer = await page.screenshot()
   await page.getByRole('button', { name: 'New room' }).click()
   const dialog = page.getByRole('dialog', { name: 'New room' })
   await dialog.getByRole('button', { name: 'From photos' }).click()
   await dialog.getByLabel('Photos', { exact: true }).setInputFiles({ name: 'room.png', mimeType: 'image/png', buffer })
   await expect(dialog.getByRole('img', { name: 'room.png' })).toBeVisible()
+  if (!detailed) await dialog.getByLabel('Detail the new furniture in 3D (takes longer)').uncheck()
   return dialog
 }
 
@@ -75,6 +76,7 @@ test('builds a room from photos and measurements, next to the existing one', asy
   await dialog.getByLabel('Length (cm)').fill('500')
   await dialog.getByRole('button', { name: 'Analyze the photos' }).click()
   await dialog.getByRole('button', { name: 'Confirm the shape' }).click()
+  await dialog.getByRole('button', { name: 'Confirm the furniture' }).click()
   await dialog.getByLabel('Desk — width (cm)').fill('140')
   await dialog.getByRole('button', { name: 'Generate the room' }).click()
   await expect(dialog).toBeHidden()
@@ -98,6 +100,53 @@ test('builds a room from photos and measurements, next to the existing one', asy
   await page.getByRole('button', { name: 'Office', exact: true }).click()
   await page.getByRole('dialog', { name: 'My rooms' }).getByRole('button', { name: /^Living room/ }).click()
   expect((await scene(page)).room.name).toBe('Living room')
+})
+
+test('places a piece of the catalog again, details the new ones, and keeps the room when a call fails', async ({ page }) => {
+  const models = () => readLayout(page, (s) => s.models as { id: string; name: string; look: unknown }[])
+  const [sofa, coffeeTable] = await models()
+  // Nine new pieces: two calls, the second one fails.
+  const stools = Array.from({ length: 8 }, (_, k) => ({ ...generated.furniture[1], key: `stool-${k}`, name: `Stool ${k}`, placements: [{ x: 60 + k * 50, y: 250, rotation: 0 }] }))
+  const furniture = [{ ...generated.furniture[0], key: 'sofa', name: 'Sofa' }, { ...generated.furniture[1], key: 'lamp' }, ...stools]
+  const items = [
+    { ...analysis.items[0], key: 'sofa', name: 'Sofa', catalogId: coffeeTable.id },
+    { ...analysis.items[0], key: 'lamp', name: 'Lamp' },
+  ]
+  const batches: string[][] = []
+  await page.route('**/api/room-from-photos/*', (route) => {
+    const url = route.request().url()
+    if (url.endsWith('/analyze')) return route.fulfill({ json: { ...analysis, items, measurements: [] } })
+    if (url.endsWith('/generate')) return route.fulfill({ json: { ...generated, furniture } })
+    const { pieces } = route.request().postDataJSON() as { pieces: { id: string; name: string }[] }
+    batches.push(pieces.map((p) => p.name))
+    if (batches.length > 1) return route.fulfill({ status: 502, json: { error: 'Claude took too long to answer.' } })
+    const parts = [{ type: 'block', name: 'seat', material: 'wood', at: [0, 0, 40], size: [45, 50, 5], radius: 0, tilt: 0 }]
+    return route.fulfill({ json: { pieces: pieces.map(({ id }) => ({ id, color: '#334455', parts })) } })
+  })
+  const dialog = await openWithPhoto(page, { detailed: true })
+  await dialog.getByRole('button', { name: 'Analyze the photos' }).click()
+  await dialog.getByRole('button', { name: 'Confirm the shape' }).click()
+  // The proposal of Claude is wrong: the user corrects it.
+  await expect(dialog.getByRole('combobox', { name: /^Sofa/ })).toHaveValue(coffeeTable.id)
+  await dialog.getByRole('combobox', { name: /^Sofa/ }).selectOption(sofa.id)
+  await dialog.getByRole('button', { name: 'Confirm the furniture' }).click()
+  await expect(dialog).toBeHidden()
+
+  expect(batches.map((b) => b.length)).toEqual([8, 1])
+  const after = await models()
+  expect(after).toHaveLength(14)
+  expect(after[0]).toEqual(sofa)
+  expect(after.slice(5).map((m) => m.look !== null)).toEqual([...Array(8).fill(true), false])
+  const status = page.getByRole('contentinfo', { name: 'Status' })
+  const reason = '“My room”: 1 new piece keeps a simple shape. Claude took too long to answer.'
+  await expect(status).toContainText('placed from your photos')
+  // The other message goes away by itself, this one stays until it is closed.
+  await expect(status).not.toContainText('placed from your photos', { timeout: 8000 })
+  await expect(status).toContainText(reason)
+  await status.getByRole('button', { name: 'Close the message' }).click()
+  await expect(status).not.toContainText(reason)
+  // The lamp has two copies.
+  await expect.poll(() => konvaCount(page, '.furniture')).toBe(11)
 })
 
 test('builds an L seen in the photos, after the user corrected it on the drawing', async ({ page }) => {
@@ -130,6 +179,7 @@ test('builds an L seen in the photos, after the user corrected it on the drawing
   await dialog.getByLabel('Its length (cm)').fill('240')
   await dialog.getByLabel('Its length (cm)').press('Enter')
   await dialog.getByRole('button', { name: 'Confirm the shape' }).click()
+  await dialog.getByRole('button', { name: 'Confirm the furniture' }).click()
   await expect(dialog).toBeHidden()
 
   const outline = [[0, 0], [240, 0], [240, 140], [420, 160], [420, 360], [0, 360]]
