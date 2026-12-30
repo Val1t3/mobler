@@ -58,6 +58,7 @@ export function createModel(draft: FurnitureDraft): FurnitureModel {
     returnSide: draft.returnSide ?? 'right',
     color: safeColor(draft.color ?? CATEGORIES[category].color),
     link: draft.link ?? '',
+    look: draft.look ?? null,
   })
 }
 

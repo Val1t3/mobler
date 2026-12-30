@@ -1,4 +1,4 @@
-import { MODEL_FIELDS, sameField, type FurnitureModel } from '@/domain/furniture-model'
+import { MODEL_FIELDS, sameField, sameShape, type FurnitureModel } from '@/domain/furniture-model'
 import { seatDepthOf } from '@/domain/geometry/furniture'
 import type { Scene } from '@/domain/scene'
 import type { History } from './history'
@@ -35,6 +35,10 @@ export const withCurrentModels = (changes: readonly ModelChange[], models: reado
 function patched(model: FurnitureModel, from: FurnitureModel, to: FurnitureModel): FurnitureModel {
   const changed = MODEL_FIELDS.filter((key) => !sameField(from, to, key) && sameField(model, from, key))
   const next: FurnitureModel = { ...model, ...Object.fromEntries(changed.map((key) => [key, to[key]])) }
+  // A look goes with the shape it was made for, and another room may have changed one or the other since.
+  if (changed.includes('look')) {
+    if (next.look && !sameShape(next, to)) next.look = sameShape(next, model) ? model.look : null
+  } else if (!sameField(model, from, 'look') && !sameShape(next, model)) next.look = null
   // The size may come from one room and the corner sofa from another: its seat has to fit.
   return next.shape === 'angle' ? { ...next, seatDepth: seatDepthOf(next) } : next
 }

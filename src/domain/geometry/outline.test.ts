@@ -189,7 +189,7 @@ describe('edits', () => {
 
 describe('furniture in a room of any shape', () => {
   const size: [number, number, number] = [100, 50, 80]
-  const model = { id: 'm', name: 'Box', category: 'other', shape: 'box', size, seatDepth: 90, returnSide: 'right', color: '#000000', link: '' } as const
+  const model = { id: 'm', name: 'Box', category: 'other', shape: 'box', size, seatDepth: 90, returnSide: 'right', color: '#000000', link: '', look: null } as const
 
   it('is out of the room when a corner of the room goes into it, even with its own corners inside', () => {
     // Across the corner of a room shaped like an arrow: every corner of the piece is inside.

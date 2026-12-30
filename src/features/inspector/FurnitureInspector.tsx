@@ -133,11 +133,11 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
             />
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className={cn('grid gap-2', !model.look && 'grid-cols-2')}>
           <SelectField label="Category" value={model.category} options={CATEGORY_OPTIONS} onCommit={(category) => edit({ category })} />
-          <SelectField label="Shape" value={model.shape} options={SHAPE_OPTIONS} onCommit={(shape) => edit({ shape })} />
+          {!model.look && <SelectField label="Shape" value={model.shape} options={SHAPE_OPTIONS} onCommit={(shape) => edit({ shape })} />}
         </div>
-        {model.shape === 'angle' && (
+        {!model.look && model.shape === 'angle' && (
           <div className="grid grid-cols-2 gap-2">
             <LengthField
               label="Seat depth"
@@ -154,6 +154,14 @@ export function FurnitureInspector({ instanceId }: { instanceId: string }) {
           <Field label="Product link" type="url" placeholder="https://" value={model.link} onCommit={(link) => edit({ link })} />
         </div>
       </div>
+      {model.look && (
+        <div className="mt-3 text-[13px] text-muted-foreground">
+          <p className="m-0">This piece has a detailed 3D look. Its color is the one on the plan, and in 3D the one of the parts that have none.</p>
+          <Button variant="outline" className="mt-2 rounded-full text-foreground" onClick={() => edit({ look: null })}>
+            Back to a simple shape
+          </Button>
+        </div>
+      )}
       <InspectorMessage message={formatMessage(error, units)} />
       {(copies > 1 || otherRooms.length > 0) && (
         <Button variant="outline" className="mt-2 rounded-full" onClick={() => layout().detachInstance(instance.id)}>

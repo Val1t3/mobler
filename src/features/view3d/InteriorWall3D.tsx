@@ -25,8 +25,7 @@ export const InteriorWall3D = memo(function InteriorWall3D({ wall, roomHeight, o
       kind="wall"
       id={wall.id}
       geometry={body}
-      color={wall.type === 'full' ? colors.wall : colors.partition}
-      roughness={0.9}
+      finishes={[{ color: wall.type === 'full' ? colors.wall : colors.partition, roughness: 0.9 }]}
       selected={selected}
       colors={colors}
     />

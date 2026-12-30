@@ -31,6 +31,32 @@ describe('withChanges', () => {
     expect(withChanges([table], [change])).toEqual([table])
   })
 
+  it('brings a detailed look back, unless the shape was changed from another room since', () => {
+    const detailed: FurnitureModel = { ...table, look: [{ type: 'ellipsoid', name: '', material: 'wood', at: [0, 0, 0], size: [120, 80, 75] }] }
+    const back = { id: table.id, from: table, to: detailed }
+    expect(withChanges([{ ...table, name: 'Desk' }], [back])).toEqual([{ ...detailed, name: 'Desk' }])
+    expect(withChanges([{ ...table, shape: 'cylinder' }], [back])).toEqual([{ ...table, shape: 'cylinder' }])
+    // The seat depth left by a try of the corner sofa shape does not count for a box.
+    expect(withChanges([{ ...table, seatDepth: 40 }], [back])).toEqual([{ ...detailed, seatDepth: 40 }])
+  })
+
+  it('leaves no look when neither the old nor the new one matches the shape', () => {
+    const part = { type: 'ellipsoid', material: 'wood' } as const
+    const look = (name: string): FurnitureModel['look'] => [{ ...part, at: [0, 0, 0], size: [120, 80, 75], name }]
+    const from: FurnitureModel = { ...table, shape: 'angle', seatDepth: 40, look: look('old') }
+    const to: FurnitureModel = { ...from, returnSide: 'left', look: look('new') }
+    // Another room has changed the seat depth since.
+    const current = { ...from, seatDepth: 30 }
+    expect(withChanges([current], [{ id: table.id, from, to }])).toEqual([{ ...current, returnSide: 'left', look: null }])
+  })
+
+  it('drops a look added from another room when the shape it was made for goes away', () => {
+    const round: FurnitureModel = { ...table, shape: 'cylinder' }
+    const detailed: FurnitureModel = { ...round, look: [{ type: 'ellipsoid', name: '', material: 'wood', at: [0, 0, 0], size: [120, 80, 75] }] }
+    expect(withChanges([detailed], [{ id: table.id, from: round, to: table }])).toEqual([table])
+    expect(withChanges([detailed], [{ id: table.id, from: round, to: { ...round, name: 'Desk' } }])).toEqual([{ ...detailed, name: 'Desk' }])
+  })
+
   it('keeps the seat of a corner sofa within its size', () => {
     const large: FurnitureModel = { ...table, size: [300, 200, 75] }
     const sofa: FurnitureModel = { ...large, shape: 'angle', seatDepth: 90 }

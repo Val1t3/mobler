@@ -107,6 +107,7 @@ src/
     scene, room, furniture-model, instance, wall, opening   schemas, types from z.infer
     catalog.ts        categories, furniture templates, createModel, demo room, empty scene
     shared-catalog.ts mergeCatalogs: adds rooms that come with their own furniture to the shared catalog, reusing the models already there (pure)
+    furniture-look.ts the detailed look of a piece of furniture in 3D: parts, materials, limits
     photo-room.ts     schemas exchanged with the relay to build a room from photos, the shape Claude saw as an outline, measurements to ask for
     generated-scene.ts  the scene of a room generated from photos (pure)
     rooms-file.ts     schema of the exported JSON: the shared catalog and every room
@@ -136,7 +137,8 @@ src/
                       place, slide and resize windows and doors), MiniToolbar, WallToolbar, OpeningToolbar, SideToolbar and CornerToolbar, GridSizeSelect
     view3d/           R3F scene, lazy-loaded: geometry.ts (pure: plan → 3D coordinates, furniture and wall geometry, window and door holes and panels, cut walls,
                       default camera), CameraRig (orbit, pan, zoom, fit), Room3D (parquet, outer walls), Furniture3D and
-                      InteriorWall3D, Window3D and Door3D (on SelectableSolid: edges, tint, click), Lights
+                      InteriorWall3D, Window3D and Door3D (on SelectableSolid: edges, tint, click, one finish or one per group of the geometry), Lights;
+                      look-geometry.ts (pure: the parts of a detailed look → one geometry)
     inspector/        InspectorPanel (foldable): RoomInspector, FurnitureInspector, WallInspector, OpeningInspector, SideInspector, CornerInspector; Field / LengthField / SelectField commit on the
                       native change event (Enter, blur), one undo step per edit
     dialogs/          AppDialogs renders the dialog requested in ui-store: RoomDialogs (My rooms and New room, which share the focus to give back), RoomDialog (RoomStartChoice, then EmptyRoomForm
@@ -154,7 +156,7 @@ server/
 
 ### Data model
 
-A `Scene` holds a `room` (name, `outline`, ceiling `height`, interior `walls`, `openings`: windows and doors) and `layouts`, each a list of `instances` (`modelId`, `x`, `y`, `rotation`). The furniture catalog `models` (name, category, shape `box | cylinder | angle`, size `[width, depth, height]`, color, link) is not in the scene: every room shares it. Several instances can share one model: editing the model changes all of them, in every room. Only `currentLayout` is shown in the UI.
+A `Scene` holds a `room` (name, `outline`, ceiling `height`, interior `walls`, `openings`: windows and doors) and `layouts`, each a list of `instances` (`modelId`, `x`, `y`, `rotation`). The furniture catalog `models` (name, category, shape `box | cylinder | angle`, size `[width, depth, height]`, color, link, detailed 3D `look`) is not in the scene: every room shares it. Several instances can share one model: editing the model changes all of them, in every room. Only `currentLayout` is shown in the UI.
 
 A scene is one room. The user has several: the store holds the catalog in `models`, the room shown in `scene` and the others in `otherRooms` (`{ scene, history }`, the last one shown first), never the same room in both. `room.id` identifies a room and is unique among them. The exported file (`RoomsFileSchema`) is `{ version: 3, models, rooms: Scene[] }`, the room shown first; it checks that every `modelId` exists.
 
@@ -192,6 +194,8 @@ A scene is one room. The user has several: the store holds the catalog in `model
 - Windows and doors (`openings`, a union discriminated by `type`: `window | door`): `host` is a side of the room or a full interior wall, `position` the distance from the start of that wall to the center of the opening. It never leaves its wall (`fitOpening`), but it may be too high for the ceiling or overlap another one: `openingProblem` reports it, the plan draws it in red, the inspector explains it, and the 3D view leaves it out (`selectBuildableOpenings`).
 - The window and door tools preview the opening in the closest wall (`nearestHost`), a gesture state local to `usePlanInteractions`, and a press places it; a press on an existing one takes it instead. The tool stays active.
 - Doors: `sill` is always 0. `hinge` (`start | end`) is the end of the door that holds the hinges, and `swing` the side of the wall it opens to, going from `a` to `b`: `right` is the inside of the room for its sides. The interface names both as they appear on the plan (`planSide`), never "start" or "right". `doorSwing` gives the leaf and the floor it sweeps; furniture on that floor is an issue like the others (`door` in `Issue`), drawn in red but never prevented. A door that opens out of the room blocks nothing (`doorClearance`). Only furniture is checked: a wall or another door in the way is not reported.
+- The detailed look of a model (`look`, null by default) is only what the 3D view shows instead of its shape: 1 to 40 parts (`block | cylinder | bar | ellipsoid`), each with a material and maybe a color, else the one of the model. The plan, the thumbnails, the collisions and the snapping keep using `shape` and `size`. Parts are in cm, x from left to right for someone facing the front, y from back to front, z up. `lookGeometry` stretches them to `size` every time, so resizing a piece never changes its parts.
+- `updateModel` drops the look when the input changes the shape, the seat depth or the return side, unless it holds a look too; undoing across rooms never puts a look on another shape either. While there is a look, the seat depth of a corner sofa follows a smaller size by itself. The inspector and the furniture form hide the fields of the shape while there is a look; "Back to a simple shape" removes it. An import repairs the details of a part (name, color, rounding…) and leaves out the ones whose type, material or position it cannot read.
 - In 3D, windows and doors are holes in an extruded wall, 5 mm smaller than the opening on every side so that the wall stays in one piece; a pane or a closed leaf fills them (`panelGeometry`). Those of a cut outer wall are hidden with it, and let the clicks through (`raycastIfShown`).
 - `src/features/view3d/` is loaded with `React.lazy` in `App.tsx` to keep three.js out of the initial bundle. Keep this split.
 - The 3D view draws on demand (`frameloop="demand"`): a frame is rendered when the scene, the camera or a prop changes, so anything that changes three.js objects outside React props must call `invalidate()`. An outer wall that stands between the camera and the room is cut down to a low wall (`hidesRoom`), as in build mode. Geometries and textures built with `useMemo` are freed with `useDisposable`.

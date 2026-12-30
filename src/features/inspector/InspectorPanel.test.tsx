@@ -13,7 +13,7 @@ const layout = () => useLayoutStore.getState()
 const scene = () => layout().scene
 const instances = () => currentLayoutOf(scene()).instances
 
-const testModel: FurnitureModel = { id: 'box', name: 'Desk', category: 'table', shape: 'box', size: [100, 50, 75], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' }
+const testModel: FurnitureModel = { id: 'box', name: 'Desk', category: 'table', shape: 'box', size: [100, 50, 75], seatDepth: 90, returnSide: 'right', color: '#123456', link: '', look: null }
 
 /** A 400 × 300 room with two copies of one box model, the first one against the left wall. */
 const testScene = (): Scene => ({
@@ -242,5 +242,16 @@ describe('InspectorPanel', () => {
     expect(useUiStore.getState().collapsedPanels.inspector).toBe(true)
     expect(screen.getByRole('button', { name: 'Show the properties' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+  })
+  it('goes back from a detailed look to a simple shape, as one undo step', async () => {
+    useLayoutStore.setState({ models: [{ ...testModel, look: [{ type: 'ellipsoid', name: '', material: 'wood', at: [0, 0, 0], size: [100, 50, 75] }] }] })
+    render(<InspectorPanel />)
+    selectFurniture('a')
+    expect(screen.queryByLabelText('Shape')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to a simple shape' }))
+    expect(layout().models[0].look).toBeNull()
+    expect(layout().history.past).toHaveLength(1)
+    expect(screen.getByLabelText('Shape')).toHaveValue('box')
+    expect(screen.queryByRole('button', { name: 'Back to a simple shape' })).not.toBeInTheDocument()
   })
 })

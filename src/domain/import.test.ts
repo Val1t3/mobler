@@ -336,6 +336,32 @@ describe('files with several rooms', () => {
     expect(readableRooms([undefined])).toEqual({ models: [], rooms: [] })
   })
 
+  it('keeps the detailed look of a piece, without the parts that cannot be read', () => {
+    const [sofa, table] = demoRoom().models
+    const seat = { type: 'block', material: 'fabric', at: [0, 0, 20], size: [100, 50, 20] }
+    const models = [{ ...sofa, look: [seat, { ...seat, size: [0, 1, 1] }, { type: 'pyramid' }, null] }, { ...table, look: [{ type: 'pyramid' }] }]
+    const result = parseRooms({ version: 3, models, rooms: [kitchen()] })
+    expect(result.ok && result.models.map((m) => m.look)).toEqual([[{ ...seat, name: '', radius: 0, tilt: 0 }], null])
+    // Written and read again as it is.
+    const again = result.ok && parseRoomsJson(serializeRooms({ models: result.models, rooms: result.scenes }))
+    expect(again).toEqual(result)
+  })
+
+  it('repairs the details of a part instead of losing it', () => {
+    const [sofa] = demoRoom().models
+    const leg = { type: 'bar', material: 'wood', from: [0, 0, 0], to: [0, 0, 40], thickness: 4 }
+    const look = [{ ...leg, name: 'x'.repeat(61), color: 'red', round: null }, { ...leg, name: 'leg', color: '#112233', round: true }, { ...leg, thickness: 0 }]
+    const result = parseRooms({ version: 3, models: [{ ...sofa, look }], rooms: [kitchen()] })
+    expect(result.ok && result.models[0].look).toEqual([{ ...leg, name: '', round: false }, { ...leg, name: 'leg', color: '#112233', round: true }])
+  })
+
+  it('limits the number of parts of a look', () => {
+    const [sofa] = demoRoom().models
+    const look = Array.from({ length: 60 }, () => ({ type: 'ellipsoid', material: 'wood', at: [0, 0, 0], size: [1, 1, 1] }))
+    const result = parseRooms({ version: 3, models: [{ ...sofa, look }], rooms: [kitchen()] })
+    expect(result.ok && result.models[0].look).toHaveLength(40)
+  })
+
   it('reports invalid JSON', () => {
     const result = parseRoomsJson('{ nope')
     expect(result.ok).toBe(false)

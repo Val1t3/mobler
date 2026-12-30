@@ -1,4 +1,5 @@
 import { TEMPLATES } from '@/domain/catalog'
+import type { Look } from '@/domain/furniture-look'
 import type { FurnitureModel } from '@/domain/furniture-model'
 import { RoomsFileSchema } from '@/domain/rooms-file'
 import { SceneSchema, currentLayoutOf, type Scene } from '@/domain/scene'
@@ -16,7 +17,7 @@ const instance = (id: string | undefined) => instances().find((i) => i.id === id
 const firstInstance = () => instances()[0]
 const sofa = { name: 'Sofa', category: 'seating', size: [200, 90, 80] }
 
-const box: FurnitureModel = { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' }
+const box: FurnitureModel = { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '', look: null }
 /** The same room as saved or exported when it held its own catalog. */
 const formerScene = () => ({ version: 1, ...emptyScene(), models: [box] })
 
@@ -233,6 +234,41 @@ describe('the catalog', () => {
     expect(store().models.find((m) => m.id === modelId)).toMatchObject({ id: modelId, size: [150, 60, 70], color })
     expect(instance(id)?.modelId).toBe(modelId)
     expect(instance(copy)?.modelId).toBe(modelId)
+  })
+
+  it('keeps the detailed look of a piece until its shape changes, and brings it back with undo', () => {
+    const look: Look = [{ type: 'ellipsoid', name: '', material: 'fabric', at: [0, 0, 0], size: [100, 50, 80] }]
+    useLayoutStore.setState({ models: [{ ...box, look }], scene: emptyScene() })
+    // The same look, read again: nothing to undo.
+    expect(store().updateModel('box', { look: structuredClone(look) })).toBeUndefined()
+    expect(store().history.past).toHaveLength(0)
+    expect(store().updateModel('box', { size: [120, 60, 80], color: '#111111' })).toBeUndefined()
+    expect(store().models[0]).toMatchObject({ size: [120, 60, 80], look })
+    expect(store().updateModel('box', { shape: 'cylinder' })).toBeUndefined()
+    expect(store().models[0]).toMatchObject({ shape: 'cylinder', look: null })
+    store().undo()
+    expect(store().models[0]).toMatchObject({ shape: 'box', look })
+    expect(store().updateModel('box', { shape: 'cylinder', look })).toBeUndefined()
+    expect(store().models[0]).toMatchObject({ shape: 'cylinder', look })
+    expect(store().updateModel('box', { look: null })).toBeUndefined()
+    expect(store().models[0]).toMatchObject({ shape: 'cylinder', look: null })
+  })
+
+  it('resizes a corner sofa with a detailed look below its seat depth, without losing the look', () => {
+    const look: Look = [{ type: 'ellipsoid', name: '', material: 'fabric', at: [0, 0, 0], size: [100, 50, 80] }]
+    useLayoutStore.setState({ models: [{ ...box, shape: 'angle', size: [260, 180, 80], look }], scene: emptyScene() })
+    expect(store().updateModel('box', { size: [260, 80, 80] })).toBeUndefined()
+    expect(store().models[0]).toMatchObject({ size: [260, 80, 80], seatDepth: 80, look })
+    expect(formatMessage(store().updateModel('box', { size: [260, 0, 80] }), 'metric')).toMatch(/^Each dimension/)
+    // Without a look, the seat depth has its own field: it is up to the user.
+    expect(store().updateModel('box', { look: null })).toBeUndefined()
+    expect(store().updateModel('box', { size: [260, 60, 80] })).toMatch(/seat depth/)
+  })
+
+  it('adds a piece with a detailed look', () => {
+    const look: Look = [{ type: 'ellipsoid', name: '', material: 'fabric', at: [0, 0, 0], size: [100, 50, 80] }]
+    expect(store().addModel({ ...sofa, look })).toMatchObject({ ok: true })
+    expect(store().models.at(-1)).toMatchObject({ look })
   })
 
   it('fits the seat depth of a piece that becomes a corner sofa', () => {

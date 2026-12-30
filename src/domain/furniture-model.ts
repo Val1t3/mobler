@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { lengthRangeTag, minLengthTag } from '../lib/length-tags'
+import { LookSchema } from './furniture-look'
 
 export const CATEGORY_IDS = ['seating', 'sleeping', 'storage', 'table', 'decor', 'other'] as const
 export const CategorySchema = z.enum(CATEGORY_IDS)
@@ -18,7 +19,7 @@ const dimension = z.number().min(FURNITURE_LIMITS.size.min).max(FURNITURE_LIMITS
  * A piece of furniture in the catalog. Several instances on the plan can share it.
  * `size` is `[width, depth, height]` in cm; the front is the side of the depth axis.
  * `seatDepth` and `returnSide` only apply to the corner sofa (`angle`): the depth of its
- * seat, and the side of its return as seen on the plan.
+ * seat, and the side of its return as seen on the plan. `look` is what the 3D view shows instead of the shape.
  */
 export const FurnitureModelSchema = z.object({
   id: z.string().min(1),
@@ -30,14 +31,21 @@ export const FurnitureModelSchema = z.object({
   returnSide: z.enum(['right', 'left']).default('right'),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
   link: z.string().default(''),
+  look: LookSchema.nullable().default(null),
 })
 
 export type FurnitureModel = z.infer<typeof FurnitureModelSchema>
 
-/** True if two models hold the same value for a field. */
+/** True if two models hold the same value for a field: `size` and `look` are compared by their content. */
 export const sameField = (a: FurnitureModel, b: FurnitureModel, key: keyof FurnitureModel): boolean =>
-  // `size` is the only array.
-  key === 'size' ? a.size.every((v, n) => v === b.size[n]) : a[key] === b[key]
+  a[key] === b[key] || ((key === 'size' || key === 'look') && JSON.stringify(a[key]) === JSON.stringify(b[key]))
+
+/** The fields that make the outline of a piece: a detailed look goes with the ones it was made for. */
+export const SHAPE_FIELDS = ['shape', 'seatDepth', 'returnSide'] as const
+
+/** The seat depth and the return side only count for a corner sofa. */
+export const sameShape = (a: FurnitureModel, b: FurnitureModel): boolean =>
+  a.shape === b.shape && (a.shape !== 'angle' || SHAPE_FIELDS.every((key) => sameField(a, b, key)))
 
 export const MODEL_FIELDS = FurnitureModelSchema.keyof().options
 
@@ -69,6 +77,7 @@ export const FurnitureDraftSchema = z
     returnSide: z.enum(['right', 'left']).default('right'),
     color: z.string().regex(/^#[0-9a-f]{6}$/i, 'Pick a valid color.').optional(),
     link: z.string().trim().default(''),
+    look: LookSchema.nullable().default(null),
   })
   .superRefine((draft, ctx) => {
     const [w, d] = draft.size

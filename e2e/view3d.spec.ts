@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { dragBetween } from './helpers/konva.ts'
-import { callLayout, readUi } from './helpers/store.ts'
+import { callLayout, readLayout, readUi } from './helpers/store.ts'
 
 const canvas3d = (page: Page) => page.getByTestId('view-3d').locator('canvas')
 const show = (page: Page, mode: '2D Plan' | '2D + 3D' | '3D View') => page.getByRole('button', { name: mode }).click()
@@ -103,6 +103,49 @@ test('pans with Shift, and Recenter brings the room back', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Recenter' }).click()
   expect(await clickCenter()).toEqual({ kind: 'furniture', id })
+})
+
+/** A round table on a slanted leg, with a glass top: several materials, one of them see-through. */
+const DETAILED = {
+  name: 'Table',
+  category: 'table',
+  size: [150, 150, 90],
+  look: [
+    { type: 'cylinder', material: 'glass', at: [0, 0, 86], size: [150, 150, 4] },
+    { type: 'block', material: 'wood', color: '#8a5a2b', at: [30, 30, 0], size: [90, 90, 80], radius: 5 },
+    { type: 'bar', material: 'metal', from: [40, 40, 80], to: [110, 110, 86], thickness: 5, round: true },
+  ],
+}
+
+test('shows a piece with a detailed look, which a click selects, then goes back to its simple shape', async ({ page }) => {
+  await callLayout(page, 'createRoom', { name: 'Test', length: 400, width: 400, height: 250 })
+  const added = (await callLayout(page, 'addModel', DETAILED, { place: true })) as { modelId: string; instanceId: string }
+  const parts = () => readLayout(page, (s) => (s.models as { look: unknown[] | null }[]).at(-1)?.look?.length ?? null)
+  // Saved with the rooms.
+  await page.reload()
+  expect(await parts()).toBe(3)
+  await show(page, '3D View')
+  await expect(canvas3d(page)).toBeVisible()
+  const center = await pointIn3d(page, 0.5, 0.5)
+  await expect(async () => {
+    await page.mouse.click(center.x, center.y)
+    expect(await selection(page)).toEqual({ kind: 'furniture', id: added.instanceId })
+  }).toPass()
+  const detailed = await canvas3d(page).screenshot()
+
+  await page.getByRole('button', { name: 'Back to a simple shape' }).click()
+  expect(await parts()).toBeNull()
+  await expect(async () => expect((await canvas3d(page).screenshot()).equals(detailed)).toBe(false)).toPass()
+  // One material instead of three: the piece still answers.
+  await page.keyboard.press('Escape')
+  await expect(async () => {
+    await page.mouse.click(center.x, center.y)
+    expect(await selection(page)).toEqual({ kind: 'furniture', id: added.instanceId })
+  }).toPass()
+
+  await page.getByRole('button', { name: 'Undo' }).click()
+  expect(await parts()).toBe(3)
+  await expect(async () => expect((await canvas3d(page).screenshot()).equals(detailed)).toBe(true)).toPass()
 })
 
 test('says so when WebGL is not available', async ({ page }) => {

@@ -19,6 +19,6 @@ export const Window3D = memo(function Window3D({ opening, segment, selected, col
   const pane = useMemo(() => panelGeometry(opening, segment), [opening, segment])
   useDisposable(pane)
   return (
-    <SelectableSolid kind="opening" id={opening.id} geometry={pane} color={colors.glass} roughness={0.05} opacity={0.35} selected={selected} colors={colors} />
+    <SelectableSolid kind="opening" id={opening.id} geometry={pane} finishes={[{ color: colors.glass, roughness: 0.05, opacity: 0.35 }]} selected={selected} colors={colors} />
   )
 })
