@@ -8,6 +8,8 @@ mobler rebuilds your home from your measurements and photos. You then move your 
 
 ## Requirements
 
+Either [Docker](#run-with-docker), or:
+
 - [bun](https://bun.sh) ≥ 1.4. It is the project's only package manager: do not use npm, yarn or pnpm.
 - To build a room or a piece of furniture from photos: [Claude Code](https://claude.com/claude-code), signed in with your Claude subscription (`claude auth login`). The rest of the app works without it.
 
@@ -17,6 +19,34 @@ mobler rebuilds your home from your measurements and photos. You then move your 
 bun install
 bun run dev          # http://localhost:5173
 ```
+
+## Run with Docker
+
+The same commands work on Linux, macOS and Windows, with nothing else to install, not even Claude Code. You need [Docker Desktop](https://docs.docker.com/get-started/get-docker/), or Docker Engine 28 or later with the Compose plugin on Linux.
+
+```bash
+docker compose up --build        # http://localhost:5173
+```
+
+To build rooms and furniture from photos, sign in once with your Claude subscription, from another terminal in the same folder:
+
+```bash
+docker compose run --rm mobler claude auth login
+```
+
+Open the address it shows in your browser, sign in, then paste the code you get into the terminal. This login is separate from the one of Claude Code on your computer, which the container cannot read. It is kept in a Docker volume, across restarts and updates. To remove it: `docker compose run --rm mobler claude auth logout`, or `docker compose --profile dev down --volumes`.
+
+- **Another port**: set `MOBLER_PORT`, in the terminal or in a `.env` file (`MOBLER_PORT=8080`). Rooms are saved by the browser for one address: export them before you change the port.
+- **Update**: `git pull`, then `docker compose up --build`.
+- **Only this computer** can open the page. Do not publish the port on another address: whoever reaches it could use your Claude subscription. Before version 28, Docker Engine on Linux could let the local network reach it.
+
+To develop, start the dev server instead. Changes in `src/` show up at once, the server restarts when `server/` changes, and the image is built again when the dependencies change:
+
+```bash
+docker compose up --build --watch dev
+```
+
+It uses the same port as the app: stop one before you start the other (`docker compose --profile dev down` stops both). The tests run outside Docker: stop the containers first, since the e2e tests use any server that already answers on port 5173.
 
 ## Rooms of any shape
 
@@ -46,7 +76,7 @@ A piece you already have gets a 3D look the same way, from its properties or its
 
 ## Photos and Claude
 
-Building from photos works only on a local server (`bun run dev` or `bun run preview`), which runs the `claude` command with your own subscription, without any API key. The photos are reduced and their metadata removed in the browser, then sent to Anthropic; mobler does not keep them.
+Building from photos works only on a local server (`bun run dev`, `bun run preview` or Docker), which runs the `claude` command with your own subscription, without any API key. The photos are reduced and their metadata removed in the browser, then sent to Anthropic; mobler does not keep them.
 
 ## Scripts
 

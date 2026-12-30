@@ -10,6 +10,7 @@ import {
   type PhotoAnalysis,
 } from '@/domain/photo-room'
 import { ClaudeError, askClaude } from './claude-cli'
+import { isInDocker } from './docker'
 import { FURNITURE_SYSTEM_PROMPT, furniturePrompt, looksPrompt } from './furniture-prompts'
 import { SYSTEM_PROMPT, analyzePrompt, generatePrompt } from './prompts'
 
@@ -33,12 +34,14 @@ const parseUrl = (url: string): URL | undefined => (URL.canParse(url) ? new URL(
 /**
  * The relay spends the user's Claude subscription: only the page served by this very server, on this
  * computer, may call it. The name of the host is checked too, against a site whose domain
- * is pointed at 127.0.0.1.
+ * is pointed at 127.0.0.1. In Docker the address is the one of its network, whoever calls: the port,
+ * published on this computer only, does that check instead (compose.yaml).
  */
 function checkCaller({ socket, headers }: IncomingMessage): void {
   const host = parseUrl(`http://${headers.host}`)
   const origin = parseUrl(headers.origin ?? '')
-  if (!isLoopbackAddress(socket.remoteAddress) || !host || !isLoopbackName(host.hostname) || origin?.host !== headers.host) {
+  const isLocal = isInDocker() || isLoopbackAddress(socket.remoteAddress)
+  if (!isLocal || !host || !isLoopbackName(host.hostname) || origin?.host !== headers.host) {
     throw new HttpError(403, 'Claude can be used only from this computer, on the page of the local server.')
   }
 }

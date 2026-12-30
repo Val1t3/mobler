@@ -1,0 +1,53 @@
+name: mobler
+
+x-server: &server
+  # Stops the `claude` processes with the container.
+  init: true
+  # This computer only: the relay trusts whoever reaches this port (see MOBLER_DOCKER).
+  ports:
+    - '127.0.0.1:${MOBLER_PORT:-5173}:5173'
+  environment:
+    # Requests come from the Docker network, never from a loopback address: the relay stops checking it.
+    # Set here and not in the image, next to the port that makes it safe.
+    MOBLER_DOCKER: '1'
+  volumes:
+    - claude-config:/home/node/.claude
+  healthcheck:
+    test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://localhost:5173/']
+    interval: 30s
+    start_period: 60s
+    start_interval: 1s
+
+services:
+  # The app: docker compose up --build
+  mobler:
+    <<: *server
+    build:
+      context: .
+      target: app
+
+  # The dev server: docker compose up --build --watch dev
+  dev:
+    <<: *server
+    profiles: [dev]
+    build:
+      context: .
+      target: dev
+    develop:
+      # Files are copied rather than mounted: changes are seen on every system, and the node_modules of the
+      # computer, built for another system, stay out of the container.
+      watch:
+        - { action: sync, path: ./src, target: /app/src }
+        - { action: sync, path: ./public, target: /app/public }
+        - { action: sync, path: ./index.html, target: /app/index.html }
+        - { action: sync+restart, path: ./server, target: /app/server }
+        - { action: sync+restart, path: ./vite.config.ts, target: /app/vite.config.ts }
+        - { action: sync+restart, path: ./tsconfig.json, target: /app/tsconfig.json }
+        - { action: sync+restart, path: ./tsconfig.app.json, target: /app/tsconfig.app.json }
+        - { action: sync+restart, path: ./tsconfig.node.json, target: /app/tsconfig.node.json }
+        - { action: rebuild, path: ./package.json }
+        - { action: rebuild, path: ./bun.lock }
+
+volumes:
+  # The Claude login made with: docker compose run --rm mobler claude auth login
+  claude-config:

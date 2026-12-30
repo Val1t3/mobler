@@ -31,7 +31,22 @@ bun run test -t "moves a piece of furniture"
 bun run test:e2e e2e/smoke.spec.ts
 ```
 
-Building a room or a piece of furniture from photos also needs the Claude CLI on the machine, signed in with a subscription (`claude auth login`). No test calls it.
+### Docker first
+
+Prefer Docker to run the app during development (`Dockerfile`, `compose.yaml`): it is the same environment on every system, with Claude Code included. Use `bun run dev` only when Docker is not available, or when the user asks for it.
+
+```bash
+docker compose up --build --watch dev              # dev server on http://localhost:5173, copies the changed files into the container
+docker compose up --build                          # production build, on the same port
+docker compose run --rm mobler claude auth login   # once, by the user: Claude login, kept in a volume
+docker compose --profile dev down                  # stops both
+```
+
+- Keep `--watch`: without it, the container serves the code as it was when the image was built.
+- Typecheck, lint and tests still run on the computer, with the `bun run` commands above. Stop the containers before `bun run test:e2e`: Playwright uses any server that already answers on port 5173, which may run other code.
+- Every checkout and worktree shares the same containers (`name: mobler`): starting them from one replaces those of another.
+
+Outside Docker, building a room or a piece of furniture from photos also needs the Claude CLI on the machine, signed in with a subscription (`claude auth login`). No test calls it.
 
 First Playwright run on a machine: `bunx playwright install chromium`.
 
@@ -153,7 +168,7 @@ src/
   components/ui/      shadcn components (do not edit by hand, not linted)
 server/
   claude-room/        the relay to Claude, a Vite plugin for local servers: plugin.ts (mounts it), handler.ts (HTTP, checks),
-                      claude-cli.ts (runs `claude -p`), prompts.ts and furniture-prompts.ts
+                      claude-cli.ts (runs `claude -p`), docker.ts (whether compose.yaml runs it), prompts.ts and furniture-prompts.ts
 ```
 
 ### Data model
@@ -185,6 +200,7 @@ A scene is one room. The user has several: the store holds the catalog in `model
 - A piece from photos takes one call, `/furniture`, and each correction another one, with the current look and the photos if there are some. `useFurnitureLook` keeps the look as a draft next to the fields of the form: nothing reaches the store before "Save", which goes through `addModel` or `updateModel`, and closing the form asks first when a new look would be lost. The lengths and the outline the user gave are imposed by `describedFurniture`, whatever Claude answers. Only a blank new piece is filled in as a whole; a template, an existing piece or a correction takes just the look and the main color.
 - `App` hands `FurniturePreview` over to `AppDialogs` as a prop, lazy-loaded: the dialogs neither import the 3D view nor bring three.js into the initial bundle. Unit tests use `PreviewStub`.
 - The relay (`server/claude-room`) runs the user's Claude CLI, so it spends their subscription: it answers only the page it serves, from the same computer, one call at a time, and it takes API keys and other providers out of the environment and ignores the settings files, which may hold some. Claude gets no tool, and neither the photos nor the session are written to the disk. A call that is cancelled stops the process. It exists only with `vite` and `vite preview`, never on a deployed site.
+- In Docker, the relay runs the CLI of the image, with a login of its own in the `claude-config` volume: the one of the computer cannot be shared (macOS keeps it in the Keychain). Every request comes from the Docker network, so `MOBLER_DOCKER=1` lifts the check of the caller's address, and only that one; the port published on `127.0.0.1` replaces it. Both stay together in `compose.yaml`: never set the flag in the `Dockerfile`, nor publish the port on another address. The versions of bun and Claude Code are pinned in the `Dockerfile`; bun's is also the one of the CI.
 - `plugin.ts` loads the rest of the relay on the first request with `runnerImport`, which resolves `@/`. It is loaded with the Vite config, where `@/` does not resolve: its own imports stay relative, with their extension. The relay is not reloaded by HMR: restart the dev server after a change in `server/`.
 - Dialogs have no Radix trigger, so their content spreads `useReturnFocus`, which gives the focus back to the control that opened them.
 - The inspector shows the store's values and keeps what the user types as a local draft until it is committed; the store action validates it and returns the message shown under the fields. A refused value puts the stored one back.

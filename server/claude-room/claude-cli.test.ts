@@ -73,6 +73,13 @@ describe('askClaude', () => {
     await expect(answer).rejects.toThrow(message)
   })
 
+  it('says how to sign in from Docker', async () => {
+    vi.stubEnv('MOBLER_DOCKER', '1')
+    const { child, answer } = ask()
+    child.finish({ type: 'assistant', error: 'authentication_failed' }, { type: 'result', is_error: true, result: 'Not logged in' })
+    await expect(answer).rejects.toThrow('docker compose run --rm mobler claude auth login')
+  })
+
   it('refuses an answer of another shape', async () => {
     const { child, answer } = ask()
     child.finish({ type: 'result', is_error: false, structured_output: { color: 3 } })
