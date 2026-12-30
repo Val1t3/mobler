@@ -31,13 +31,20 @@ bun run test -t "moves a piece of furniture"
 bun run test:e2e e2e/smoke.spec.ts
 ```
 
-With Docker instead, nothing else to install (`Dockerfile`, `compose.yaml`):
+### Docker first
+
+Prefer Docker to run the app during development (`Dockerfile`, `compose.yaml`): it is the same environment on every system, with Claude Code included. Use `bun run dev` only when Docker is not available, or when the user asks for it.
 
 ```bash
-docker compose up --build                          # production build on http://localhost:5173
-docker compose up --build --watch dev              # dev server, copies the changed files into the container
-docker compose run --rm mobler claude auth login   # once: Claude login, kept in a volume
+docker compose up --build --watch dev              # dev server on http://localhost:5173, copies the changed files into the container
+docker compose up --build                          # production build, on the same port
+docker compose run --rm mobler claude auth login   # once, by the user: Claude login, kept in a volume
+docker compose --profile dev down                  # stops both
 ```
+
+- Keep `--watch`: without it, the container serves the code as it was when the image was built.
+- Typecheck, lint and tests still run on the computer, with the `bun run` commands above. Stop the containers before `bun run test:e2e`: Playwright uses any server that already answers on port 5173, which may run other code.
+- Every checkout and worktree shares the same containers (`name: mobler`): starting them from one replaces those of another.
 
 Outside Docker, building a room or a piece of furniture from photos also needs the Claude CLI on the machine, signed in with a subscription (`claude auth login`). No test calls it.
 
