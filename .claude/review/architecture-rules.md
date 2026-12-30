@@ -36,7 +36,7 @@ Phase 2 looks at the change as a whole: where the code lives, which way data flo
 
 - **A-RD-1 (blocker)**: `View3D` stays loaded with `React.lazy` from `App.tsx`. No static import of `three`, `@react-three/*` or of a module that imports them may reach the initial bundle (check `App.tsx`, `main.tsx`, the store, the domain and anything shared).
 - **A-RD-2 (major)**: 2D and 3D render the same store data: a feature added to one view either appears in the other or the PR says why not.
-- **A-RD-3 (major)**: coordinate conversions (y ↔ z, rotation sign, cm ↔ m, world ↔ screen) live in one place per view, not repeated inline in every shape. three.js geometry builders are pure functions in `features/view3d/geometry.ts`; geometry shared by both views lives in `domain/geometry/`.
+- **A-RD-3 (major)**: coordinate conversions (y ↔ z, rotation sign, cm ↔ m, world ↔ screen) live in one place per view, not repeated inline in every shape. three.js geometry builders are pure functions in `features/view3d/geometry.ts`, and in `look-geometry.ts` for the detailed furniture; geometry shared by both views lives in `domain/geometry/`.
 - **A-RD-4 (minor)**: heavy work per frame (`useFrame`, Konva `onDragMove`) does not write to the store on every frame unless it is needed; prefer committing on drag end.
 
 ## UI conventions

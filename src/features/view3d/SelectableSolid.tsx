@@ -23,16 +23,23 @@ function raycastIfShown(this: Mesh, raycaster: Raycaster, hits: Intersection[]):
   if (shown) Mesh.prototype.raycast.call(this, raycaster, hits)
 }
 
+/** What a solid, or a part of it, is made of. */
+export interface Finish {
+  color: string
+  roughness: number
+  metalness?: number
+  /** Below 1, light goes through it. */
+  opacity?: number
+}
+
 interface SelectableSolidProps {
   /** What a click selects. */
   kind: Extract<Selection, { id: string }>['kind']
   id: string
   /** The body, in meters; the caller frees it. */
   geometry: BufferGeometry
-  color: string
-  roughness: number
-  /** Below 1, light goes through the solid: it casts no shadow. */
-  opacity?: number
+  /** One finish for the whole body, or one per group of the geometry. If light goes through all of them, it casts no shadow. */
+  finishes: readonly Finish[]
   selected: boolean
   colors: SceneColors
   position?: [x: number, y: number, z: number]
@@ -40,9 +47,10 @@ interface SelectableSolidProps {
 }
 
 /** A solid of the scene with its edges, tinted when selected; a click selects it. */
-export function SelectableSolid({ kind, id, geometry, color, roughness, opacity = 1, selected, colors, position, rotation }: SelectableSolidProps) {
+export function SelectableSolid({ kind, id, geometry, finishes, selected, colors, position, rotation }: SelectableSolidProps) {
   const edges = useMemo(() => new EdgesGeometry(geometry, EDGE_ANGLE), [geometry])
   useDisposable(edges)
+  const opaque = finishes.some(({ opacity = 1 }) => opacity === 1)
 
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     // Only the closest solid under the pointer.
@@ -54,16 +62,30 @@ export function SelectableSolid({ kind, id, geometry, color, roughness, opacity 
 
   return (
     <mesh
+      // three.js takes either one material or a list of them, and does not see one become transparent: the mesh then starts over.
+      key={finishes.map(({ opacity = 1 }) => (opacity < 1 ? 't' : 'o')).join('')}
       name={`${kind}:${id}`}
       geometry={geometry}
       position={position}
       rotation={rotation}
-      castShadow={opacity === 1}
-      receiveShadow={opacity === 1}
+      castShadow={opaque}
+      receiveShadow={opaque}
       raycast={raycastIfShown}
       onClick={onClick}
     >
-      <meshStandardMaterial color={color} roughness={roughness} transparent={opacity < 1} opacity={opacity} emissive={colors.selected} emissiveIntensity={selected ? 0.35 : 0} />
+      {finishes.map(({ color, roughness, metalness = 0, opacity = 1 }, k) => (
+        <meshStandardMaterial
+          key={k}
+          attach={finishes.length > 1 ? `material-${k}` : 'material'}
+          color={color}
+          roughness={roughness}
+          metalness={metalness}
+          transparent={opacity < 1}
+          opacity={opacity}
+          emissive={colors.selected}
+          emissiveIntensity={selected ? 0.35 : 0}
+        />
+      ))}
       <lineSegments geometry={edges} raycast={ignoreRaycast}>
         <lineBasicMaterial color={selected ? colors.selected : colors.edge} transparent opacity={selected ? 1 : 0.3} />
       </lineSegments>

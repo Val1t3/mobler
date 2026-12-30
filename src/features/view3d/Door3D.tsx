@@ -19,6 +19,6 @@ export const Door3D = memo(function Door3D({ opening, segment, selected, colors 
   const leaf = useMemo(() => panelGeometry(opening, segment), [opening, segment])
   useDisposable(leaf)
   return (
-    <SelectableSolid kind="opening" id={opening.id} geometry={leaf} color={colors.door} roughness={0.7} selected={selected} colors={colors} />
+    <SelectableSolid kind="opening" id={opening.id} geometry={leaf} finishes={[{ color: colors.door, roughness: 0.7 }]} selected={selected} colors={colors} />
   )
 })

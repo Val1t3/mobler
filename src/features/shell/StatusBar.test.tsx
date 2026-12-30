@@ -8,7 +8,7 @@ import { StatusBar } from './StatusBar'
 const initialLayout = useLayoutStore.getState()
 const initialUi = useUiStore.getState()
 
-const testModel: FurnitureModel = { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' }
+const testModel: FurnitureModel = { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '', look: null }
 
 /** A 400 × 300 room with two 100 × 50 boxes, apart and inside the walls. */
 const testScene = (): Scene => ({

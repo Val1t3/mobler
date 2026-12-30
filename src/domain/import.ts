@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { safeColor } from '@/lib/color'
 import { createId } from '@/lib/ids'
 import { CATEGORIES } from './catalog'
+import { LOOK_LIMITS, PartSchema, type Look } from './furniture-look'
 import { CategorySchema, FurnitureModelSchema, ShapeSchema, type Category, type FurnitureModel } from './furniture-model'
 import { distance, normalizeDegrees, round1, type Point } from './geometry/math'
 import { fitOpening, hostLength } from './geometry/openings'
@@ -64,6 +65,20 @@ function normalizeCategory(value: unknown): Category {
   return CategorySchema.safeParse(String(value ?? '')).data ?? 'other'
 }
 
+/**
+ * The parts that can be read; without any, the piece keeps its simple shape. A part is only left out for its type, its
+ * material or where it stands: a wrong detail takes its default instead, and a wrong color the one of the model.
+ */
+function normalizeLook(raw: unknown): Look | null {
+  const parts = list(raw).flatMap((part) => {
+    if (!isObject(part)) return []
+    const wrong = PartSchema.safeParse(part).error?.issues.map(({ path }) => path[0]) ?? []
+    const details = ['name', 'color', 'radius', 'tilt', 'axis', 'taper', 'round'].filter((key) => wrong.includes(key))
+    return PartSchema.safeParse({ ...part, ...Object.fromEntries(details.map((key) => [key, undefined])) }).data ?? []
+  })
+  return parts.length > 0 ? parts.slice(0, LOOK_LIMITS.parts.max) : null
+}
+
 function normalizeModel(raw: Raw) {
   const category = normalizeCategory(raw.category)
   const shape = ShapeSchema.safeParse(raw.shape).data ?? 'box'
@@ -80,6 +95,7 @@ function normalizeModel(raw: Raw) {
     // An invalid color falls back to the category color rather than to gray.
     color: typeof raw.color === 'string' && safeColor(raw.color) === raw.color ? raw.color : CATEGORIES[category].color,
     link: typeof raw.link === 'string' ? raw.link : '',
+    look: normalizeLook(raw.look),
   }
 }
 

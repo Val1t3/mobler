@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TEMPLATES } from '@/domain/catalog'
+import type { Look } from '@/domain/furniture-look'
 import { roomSize } from '@/domain/room'
 import { currentLayoutOf } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
@@ -143,6 +144,30 @@ describe('AppDialogs', () => {
       // Middle of the 420 × 360 room, its top-left corner snapped to the 10 cm grid.
       expect(placed).toMatchObject({ modelId: bench?.id, x: 210, y: 185 })
       expect(ui()).toMatchObject({ dialog: null, catalogTab: 'mine', selection: { kind: 'furniture', id: placed?.id } })
+    })
+
+    it('edits a piece with a detailed look, which it keeps, without offering another shape', async () => {
+      const [model, ...others] = layout().models
+      const look: Look = [{ type: 'ellipsoid', name: '', material: 'wood', at: [0, 0, 0], size: [10, 10, 10] }]
+      useLayoutStore.setState({ models: [{ ...model, look }, ...others] })
+      open({ type: 'edit-furniture', modelId: model.id })
+      expect(screen.queryByLabelText('Shape')).not.toBeInTheDocument()
+      await replace('Width (cm)', '150')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(layout().models[0].size[0]).toBe(150)
+      expect(layout().models[0].look).toEqual(look)
+    })
+
+    it('makes a corner sofa with a detailed look smaller than its hidden seat depth', async () => {
+      const sofa = layout().models.find((m) => m.shape === 'angle')
+      if (!sofa) throw new Error('No corner sofa')
+      const look: Look = [{ type: 'ellipsoid', name: '', material: 'wood', at: [0, 0, 0], size: [10, 10, 10] }]
+      useLayoutStore.setState({ models: [{ ...sofa, look }] })
+      open({ type: 'edit-furniture', modelId: sofa.id })
+      expect(screen.queryByLabelText('Seat depth (cm)')).not.toBeInTheDocument()
+      await replace('Depth (cm)', '60')
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(layout().models[0]).toMatchObject({ size: [260, 60, 85], seatDepth: 60, look })
     })
 
     it('adds a piece to the catalog only, when asked not to place it', async () => {

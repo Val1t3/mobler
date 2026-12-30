@@ -48,6 +48,7 @@ describe('catalog', () => {
       returnSide: 'right',
       color: CATEGORIES.sleeping.color,
       link: '',
+      look: null,
     })
     expect(TEMPLATE_PREVIEWS[3]).toMatchObject({ shape: 'angle', seatDepth: 95, returnSide: 'right' })
   })

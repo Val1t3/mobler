@@ -8,13 +8,14 @@ import { WallSchema, type Wall } from './wall'
 const model = { id: 'm1', name: 'Sofa', category: 'seating', size: [210, 92, 80], color: '#6f97c4' }
 
 describe('FurnitureModelSchema', () => {
-  it('applies defaults for the shape, the corner sofa fields and the link', () => {
+  it('applies defaults for the shape, the corner sofa fields, the link and the look', () => {
     expect(FurnitureModelSchema.parse(model)).toEqual({
       ...model,
       shape: 'box',
       seatDepth: 90,
       returnSide: 'right',
       link: '',
+      look: null,
     })
   })
 
@@ -228,6 +229,7 @@ describe('FurnitureDraftSchema', () => {
       seatDepth: 90,
       returnSide: 'right',
       link: '',
+      look: null,
     })
   })
 

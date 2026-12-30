@@ -24,7 +24,7 @@ import {
 } from './selectors'
 import { stepBack } from './scene-step'
 
-const models: FurnitureModel[] = [{ id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' }]
+const models: FurnitureModel[] = [{ id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '', look: null }]
 
 const scene: Scene = {
   room: {

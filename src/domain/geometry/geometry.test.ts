@@ -18,6 +18,7 @@ const box = (size: [number, number, number], patch: Partial<FurnitureModel> = {}
   returnSide: 'right',
   color: '#000000',
   link: '',
+  look: null,
   ...patch,
 })
 

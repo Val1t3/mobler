@@ -10,6 +10,7 @@ import { defaultSeatDepth } from '@/domain/geometry/furniture'
 import { safeColor } from '@/lib/color'
 import { joinNames, pluralize } from '@/lib/format'
 import { LENGTH_NOTES, UNIT_LABELS, formatMessage } from '@/lib/units'
+import { cn } from '@/lib/utils'
 import { useLayoutStore } from '@/store/layout-store'
 import { selectIssues, selectModel, selectModelUses, type ModelUse } from '@/store/selectors'
 import { useUiStore, type DialogRequest } from '@/store/ui-store'
@@ -63,14 +64,15 @@ function formValues(draft: FurnitureDraft): FormValues {
 
 /**
  * The form's values as the store's input: the store validates them with FurnitureDraftSchema.
- * The corner sofa fields are hidden for the other shapes, so they are only sent for it.
+ * The corner sofa fields are hidden for the other shapes, so they are only sent for it; with a detailed look, all
+ * those of the shape are.
  */
-const toInput = (v: FormValues) => ({
+const toInput = (v: FormValues, detailed: boolean) => ({
   name: v.name,
   category: v.category,
-  shape: v.shape,
+  ...(detailed ? {} : { shape: v.shape }),
   size: [v.width, v.depth, v.height],
-  ...(v.shape === 'angle' ? { seatDepth: v.seatDepth, returnSide: v.returnSide } : {}),
+  ...(!detailed && v.shape === 'angle' ? { seatDepth: v.seatDepth, returnSide: v.returnSide } : {}),
   color: v.color,
   link: v.link,
 })
@@ -115,6 +117,8 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
   const uses = useLayoutStore((s) => (editedId === undefined ? undefined : selectModelUses(s).get(editedId))) ?? []
   const otherRooms = otherRoomNames(uses)
   const [values, setValues] = useState(() => formValues(initialDraft(request, model)))
+  /** A detailed look replaces the shape, which can no longer be picked. */
+  const detailed = Boolean(model?.look)
   const [place, setPlace] = useState(true)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string>()
@@ -131,11 +135,11 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
     const layout = useLayoutStore.getState()
     const ui = useUiStore.getState()
     if (editedId) {
-      const message = layout.updateModel(editedId, toInput(values))
+      const message = layout.updateModel(editedId, toInput(values, detailed))
       if (message) return setError(message)
       return ui.closeDialog()
     }
-    const result = layout.addModel(toInput(values), { place, grid: ui.gridSize })
+    const result = layout.addModel(toInput(values, detailed), { place, grid: ui.gridSize })
     if (!result.ok) return setError(result.error)
     ui.setCatalogTab('mine')
     ui.closeDialog()
@@ -156,7 +160,7 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
             <FormField label="Name">
               <Input className={INPUT_CLASS} value={values.name} maxLength={60} onChange={set('name')} />
             </FormField>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={cn('grid gap-2', !detailed && 'grid-cols-2')}>
               <FormField label="Category">
                 <select className={SELECT_CLASS} value={values.category} onChange={set('category')}>
                   {CATEGORY_IDS.map((id) => (
@@ -166,17 +170,19 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
                   ))}
                 </select>
               </FormField>
-              <FormField label="Shape">
-                <select className={SELECT_CLASS} value={values.shape} onChange={(e) => setValues((v) => withShape(v, e.target.value))}>
-                  {SHAPES.map((shape) => (
-                    <option key={shape} value={shape}>
-                      {SHAPE_LABELS[shape]}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
+              {!detailed && (
+                <FormField label="Shape">
+                  <select className={SELECT_CLASS} value={values.shape} onChange={(e) => setValues((v) => withShape(v, e.target.value))}>
+                    {SHAPES.map((shape) => (
+                      <option key={shape} value={shape}>
+                        {SHAPE_LABELS[shape]}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              )}
             </div>
-            {values.shape === 'angle' && (
+            {!detailed && values.shape === 'angle' && (
               <div className="grid grid-cols-2 gap-2">
                 <FormField label={`Seat depth (${unit})`}>
                   <LengthInput

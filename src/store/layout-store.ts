@@ -2,8 +2,8 @@ import type { z } from 'zod'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { TEMPLATES, createModel, demoRoom, emptyScene } from '@/domain/catalog'
-import { FurnitureDraftSchema, FurnitureModelSchema, sameFurniture, type FurnitureModel } from '@/domain/furniture-model'
-import { defaultSeatDepth } from '@/domain/geometry/furniture'
+import { FurnitureDraftSchema, FurnitureModelSchema, SHAPE_FIELDS, sameFurniture, sameShape, type FurnitureModel } from '@/domain/furniture-model'
+import { defaultSeatDepth, seatDepthOf } from '@/domain/geometry/furniture'
 import { snapInstance } from '@/domain/geometry/snapping'
 import { clamp, distance, normalizeDegrees, round1, type Point } from '@/domain/geometry/math'
 import { createOpening, fitOpening, freePositionBeside, hostLength, resizeOpening, roundCenter, slideOpening, type OpeningEnd } from '@/domain/geometry/openings'
@@ -96,7 +96,9 @@ export interface LayoutState {
   addModel: (input: unknown, options?: PlaceOptions & { place?: boolean }) => AddModelResult
   /**
    * Edits a model, and so every instance of it in all the rooms; fields absent from `input` keep their value.
-   * A piece that becomes a corner sofa gets a seat depth that fits it, unless `input` sets one.
+   * A piece that becomes a corner sofa gets a seat depth that fits it, unless `input` sets one. Another shape
+   * drops the detailed look, which no longer matches it, unless `input` sets one too. While a piece keeps its look,
+   * the seat depth follows a smaller size, since its field is not shown.
    * Returns an error message if the input is invalid.
    */
   updateModel: (id: string, input: unknown) => string | undefined
@@ -477,13 +479,18 @@ export const useLayoutStore = create<LayoutState>()(
           if ('shape' in input && input.shape === 'angle' && model.shape !== 'angle' && !('seatDepth' in input)) {
             merged.seatDepth = Math.min(model.seatDepth, defaultSeatDepth(Array.isArray(merged.size) ? merged.size : model.size))
           }
+          const picksShape = SHAPE_FIELDS.some((key) => key in input)
+          if (model.look && !picksShape && model.shape === 'angle' && Array.isArray(merged.size)) {
+            merged.seatDepth = seatDepthOf({ size: merged.size, seatDepth: model.seatDepth })
+          }
           const draft = FurnitureDraftSchema.safeParse(merged)
           if (!draft.success) return firstMessage(draft.error)
           // The draft schema carries the form's messages; the model schema stays the reference of what is stored.
           const updated = FurnitureModelSchema.safeParse({ ...model, ...draft.data, color: draft.data.color ?? model.color })
           if (!updated.success) return firstMessage(updated.error)
-          if (sameFurniture(updated.data, model)) return undefined
-          commit(get().scene, [{ id, from: model, to: updated.data }])
+          const to = picksShape && !sameShape(updated.data, model) && !('look' in input) ? { ...updated.data, look: null } : updated.data
+          if (sameFurniture(to, model)) return undefined
+          commit(get().scene, [{ id, from: model, to }])
           return undefined
         },
 
