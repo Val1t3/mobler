@@ -1,4 +1,4 @@
-import { CATEGORIES, NEW_FURNITURE_DRAFT, TEMPLATES, TEMPLATE_PREVIEWS, createModel, demoScene, templateDraft } from './catalog'
+import { CATEGORIES, NEW_FURNITURE_DRAFT, TEMPLATES, TEMPLATE_PREVIEWS, createModel, demoRoom, templateDraft } from './catalog'
 import { CATEGORY_IDS } from './furniture-model'
 import { SceneSchema } from './scene'
 
@@ -53,10 +53,11 @@ describe('catalog', () => {
   })
 })
 
-describe('demoScene', () => {
+describe('demoRoom', () => {
   it('is a valid scene whose instances all point to a model', () => {
-    const scene = SceneSchema.parse(demoScene())
-    const ids = new Set(scene.models.map((m) => m.id))
+    const demo = demoRoom()
+    const scene = SceneSchema.parse(demo.scene)
+    const ids = new Set(demo.models.map((m) => m.id))
     expect(scene.room).toMatchObject({ name: 'Living room', height: 250 })
     expect(scene.layouts[0].instances).toHaveLength(5)
     for (const i of scene.layouts[0].instances) expect(ids.has(i.modelId)).toBe(true)

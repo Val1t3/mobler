@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { roomSize } from '@/domain/room'
+import type { FurnitureModel } from '@/domain/furniture-model'
 import { currentLayoutOf, type Scene } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
 import { useUiStore } from '@/store/ui-store'
@@ -12,13 +13,11 @@ const layout = () => useLayoutStore.getState()
 const scene = () => layout().scene
 const instances = () => currentLayoutOf(scene()).instances
 
+const testModel: FurnitureModel = { id: 'box', name: 'Desk', category: 'table', shape: 'box', size: [100, 50, 75], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' }
+
 /** A 400 × 300 room with two copies of one box model, the first one against the left wall. */
 const testScene = (): Scene => ({
-  version: 1,
   room: { id: 'r', name: 'Studio', outline: [[0, 0], [400, 0], [400, 300], [0, 300]], height: 250, walls: [], openings: [] },
-  models: [
-    { id: 'box', name: 'Desk', category: 'table', shape: 'box', size: [100, 50, 75], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' },
-  ],
   layouts: [
     {
       id: 'l',
@@ -34,7 +33,7 @@ const testScene = (): Scene => ({
 
 beforeEach(() => {
   localStorage.clear()
-  useLayoutStore.setState({ ...initialLayout, scene: testScene() }, true)
+  useLayoutStore.setState({ ...initialLayout, models: [testModel], scene: testScene() }, true)
   useUiStore.setState(initialUi, true)
 })
 
@@ -85,7 +84,7 @@ describe('InspectorPanel', () => {
       await enter('X (ft in)', '3\' 4"')
       expect(instances()[0].x).toBe(101.6)
       await enter('Width', '48"')
-      expect(scene().models[0].size).toEqual([121.9, 50, 75])
+      expect(layout().models[0].size).toEqual([121.9, 50, 75])
     })
   })
 
@@ -178,7 +177,7 @@ describe('InspectorPanel', () => {
     render(<InspectorPanel />)
     await enter('Width', '140')
     await userEvent.selectOptions(screen.getByLabelText('Category'), 'Storage')
-    expect(scene().models[0]).toMatchObject({ size: [140, 50, 75], category: 'storage' })
+    expect(layout().models[0]).toMatchObject({ size: [140, 50, 75], category: 'storage' })
     await enter('Width', '5000')
     expect(screen.getByRole('alert')).toHaveTextContent('Each dimension must be between 1 and 1000 cm.')
   })
@@ -190,7 +189,7 @@ describe('InspectorPanel', () => {
     await userEvent.selectOptions(screen.getByLabelText('Shape'), 'Corner sofa')
     expect(screen.getByLabelText('Seat depth')).toHaveValue(25)
     await userEvent.selectOptions(screen.getByLabelText('Corner return'), 'On the left')
-    expect(scene().models[0]).toMatchObject({ shape: 'angle', returnSide: 'left' })
+    expect(layout().models[0]).toMatchObject({ shape: 'angle', returnSide: 'left' })
   })
 
   it('warns about conflicts', () => {
@@ -219,9 +218,22 @@ describe('InspectorPanel', () => {
     selectFurniture('a')
     render(<InspectorPanel />)
     await userEvent.click(screen.getByRole('button', { name: 'Detach this copy' }))
-    expect(scene().models).toHaveLength(2)
+    expect(layout().models).toHaveLength(2)
     expect(screen.getByRole('heading', { name: 'Desk (copy)' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Detach this copy' })).not.toBeInTheDocument()
+  })
+
+  it('tells which other rooms share the model, and detaches its only copy here', async () => {
+    act(() => {
+      layout().createRoom({ name: 'Attic', length: 300, width: 200, height: 250 })
+      const id = layout().placeFurniture({ modelId: 'box' }) ?? ''
+      useUiStore.getState().select({ kind: 'furniture', id })
+    })
+    render(<InspectorPanel />)
+    expect(screen.getByText(/It is also used in Studio: it changes there too\./)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Detach this copy' }))
+    expect(screen.queryByText(/also used in/)).not.toBeInTheDocument()
+    expect(currentLayoutOf(layout().otherRooms[0].scene).instances.every((i) => i.modelId === 'box')).toBe(true)
   })
 
   it('folds the panel away', async () => {

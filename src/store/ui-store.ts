@@ -243,7 +243,7 @@ export const useUiStore = create<UiState>()(
 
 // An undo, a removal or an import can delete the selected item, or the model being edited:
 // drop the selection, or close the dialog, then.
-useLayoutStore.subscribe(({ scene }, previous) => {
+useLayoutStore.subscribe(({ scene, models }, previous) => {
   // Another room is shown: fit the views to it. Two copies of a room hold the same ids, so the
   // selection is dropped even if its item seems to exist.
   if (scene.room.id !== previous.scene.room.id) useUiStore.setState((s) => ({ selection: null, outlineDraft: [], fitRequest: s.fitRequest + 1 }))
@@ -252,5 +252,5 @@ useLayoutStore.subscribe(({ scene }, previous) => {
   const isRank = selection?.kind === 'side' || selection?.kind === 'corner'
   const renumbered = isRank && scene.room.outline.length !== previous.scene.room.outline.length
   if (selection && (renumbered || !selectionExists(scene, selection))) useUiStore.setState({ selection: null })
-  if (dialog?.type === 'edit-furniture' && !scene.models.some((m) => m.id === dialog.modelId)) useUiStore.setState({ dialog: null })
+  if (dialog?.type === 'edit-furniture' && !models.some((m) => m.id === dialog.modelId)) useUiStore.setState({ dialog: null })
 })

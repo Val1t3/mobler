@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
+import type { FurnitureModel } from '@/domain/furniture-model'
 import type { Scene } from '@/domain/scene'
 import { useLayoutStore } from '@/store/layout-store'
 import { useUiStore } from '@/store/ui-store'
@@ -7,13 +8,11 @@ import { StatusBar } from './StatusBar'
 const initialLayout = useLayoutStore.getState()
 const initialUi = useUiStore.getState()
 
+const testModel: FurnitureModel = { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' }
+
 /** A 400 × 300 room with two 100 × 50 boxes, apart and inside the walls. */
 const testScene = (): Scene => ({
-  version: 1,
   room: { id: 'r', name: 'Room', outline: [[0, 0], [400, 0], [400, 300], [0, 300]], height: 250, walls: [], openings: [] },
-  models: [
-    { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' },
-  ],
   layouts: [
     {
       id: 'l',
@@ -29,7 +28,7 @@ const testScene = (): Scene => ({
 
 beforeEach(() => {
   localStorage.clear()
-  useLayoutStore.setState({ ...initialLayout, scene: testScene() }, true)
+  useLayoutStore.setState({ ...initialLayout, models: [testModel], scene: testScene() }, true)
   useUiStore.setState(initialUi, true)
 })
 

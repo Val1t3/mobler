@@ -20,6 +20,9 @@ import type { Selection } from './ui-store'
  */
 
 type SceneState = Pick<LayoutState, 'scene'>
+type CatalogState = Pick<LayoutState, 'models'>
+/** The scene with the models of its furniture. */
+type FurnishedState = SceneState & CatalogState
 
 /** Caches the last result, recomputed only when an argument changes (compared by reference). */
 function memoizeLast<A extends readonly unknown[], R>(compute: (...args: A) => R): (...args: A) => R {
@@ -57,7 +60,7 @@ const roomListOf = memoizeLast((shown: Scene, others: LayoutState['otherRooms'])
 /** Every room: the one shown, then the others, the last one shown first. */
 export const selectRoomList = (s: Pick<LayoutState, 'scene' | 'otherRooms'>): readonly RoomSummary[] => roomListOf(s.scene, s.otherRooms)
 
-export const selectModels = (s: SceneState): readonly FurnitureModel[] => s.scene.models
+export const selectModels = (s: CatalogState): readonly FurnitureModel[] => s.models
 export const selectCurrentLayout = (s: SceneState): Layout => currentLayoutOf(s.scene)
 export const selectInstances = (s: SceneState): readonly Instance[] => currentLayoutOf(s.scene).instances
 
@@ -73,15 +76,15 @@ export const selectInstance =
 /** A catalog model by id. */
 export const selectModel =
   (id: string | undefined) =>
-  (s: SceneState): FurnitureModel | undefined =>
-    id === undefined ? undefined : s.scene.models.find((m) => m.id === id)
+  (s: CatalogState): FurnitureModel | undefined =>
+    id === undefined ? undefined : s.models.find((m) => m.id === id)
 
 /** What a placement source would put on the plan: the catalog model, or the template's preview. */
 export const selectPlacementPreview =
   (source: PlacementSource | undefined) =>
-  (s: SceneState): ModelPreview | undefined => {
+  (s: CatalogState): ModelPreview | undefined => {
     if (!source) return undefined
-    return 'template' in source ? TEMPLATE_PREVIEWS[source.template] : s.scene.models.find((m) => m.id === source.modelId)
+    return 'template' in source ? TEMPLATE_PREVIEWS[source.template] : s.models.find((m) => m.id === source.modelId)
   }
 
 /** An interior wall by id. */
@@ -162,9 +165,9 @@ export const selectWallObstacles = (s: SceneState): Polygon[] => wallObstaclesOf
 /** Number of pieces of furniture of the current layout that overlap a wall. */
 export const selectWallOverlaps =
   (id: string) =>
-  (s: SceneState): number => {
+  (s: FurnishedState): number => {
     const wall = selectWall(id)(s)
-    return wall ? countOverlapping(wallQuads(wall), selectInstances(s), s.scene.models) : 0
+    return wall ? countOverlapping(wallQuads(wall), selectInstances(s), s.models) : 0
   }
 
 const doorwaysOf = memoizeLast((room: Room): Polygon[] =>
@@ -180,10 +183,10 @@ export const selectDoorways = (s: SceneState): Polygon[] => doorwaysOf(s.scene.r
 /** Number of pieces of furniture of the current layout that keep a door from opening; 0 for a window. */
 export const selectDoorBlockers =
   (id: string) =>
-  (s: SceneState): number => {
+  (s: FurnishedState): number => {
     const door = selectOpening(id)(s)
     const clearance = door?.type === 'door' ? doorClearance(door, s.scene.room) : undefined
-    return clearance ? countOverlapping([clearance], selectInstances(s), s.scene.models) : 0
+    return clearance ? countOverlapping([clearance], selectInstances(s), s.models) : 0
   }
 
 const issuesOf = memoizeLast((instances: readonly Instance[], models: readonly FurnitureModel[], room: Room) =>
@@ -191,29 +194,48 @@ const issuesOf = memoizeLast((instances: readonly Instance[], models: readonly F
 )
 
 /** Problems of the furniture in the current layout, by instance id (out of the room, overlapping furniture or a wall, in the way of a door). */
-export const selectIssues = (s: SceneState): ReadonlyMap<string, Issue> =>
-  issuesOf(selectInstances(s), s.scene.models, s.scene.room)
+export const selectIssues = (s: FurnishedState): ReadonlyMap<string, Issue> =>
+  issuesOf(selectInstances(s), s.models, s.scene.room)
 
-export const selectConflictCount = (s: SceneState): number => selectIssues(s).size
+export const selectConflictCount = (s: FurnishedState): number => selectIssues(s).size
 
-const countsOf = memoizeLast((instances: readonly Instance[]) => {
+function countByModel(instances: readonly Instance[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const i of instances) counts.set(i.modelId, (counts.get(i.modelId) ?? 0) + 1)
   return counts
-})
+}
+
+const countsOf = memoizeLast(countByModel)
 
 /** Number of instances of each model in the current layout (the ×N badge of the catalog). */
 export const selectInstanceCounts = (s: SceneState): ReadonlyMap<string, number> => countsOf(selectInstances(s))
 
-/** Number of placed copies of a model, in every layout (what deleting the model would remove). */
-export const selectPlacedCopies =
-  (modelId: string | undefined) =>
-  (s: SceneState): number =>
-    modelId === undefined ? 0 : s.scene.layouts.reduce((n, l) => n + l.instances.filter((i) => i.modelId === modelId).length, 0)
+/** A room that holds a model, and how many copies of it, in all its layouts. */
+export interface ModelUse {
+  roomId: string
+  roomName: string
+  copies: number
+  /** True for the room shown. */
+  current: boolean
+}
+
+const modelUsesOf = memoizeLast((shown: Scene, others: LayoutState['otherRooms']) => {
+  const uses = new Map<string, ModelUse[]>()
+  for (const scene of [shown, ...others.map((r) => r.scene)]) {
+    for (const [modelId, copies] of countByModel(scene.layouts.flatMap((l) => l.instances))) {
+      const use = { roomId: scene.room.id, roomName: scene.room.name, copies, current: scene === shown }
+      uses.set(modelId, [...(uses.get(modelId) ?? []), use])
+    }
+  }
+  return uses
+})
+
+/** Where each model is placed, by model id, the room shown first (what an edit changes, and what deleting the model would remove). */
+export const selectModelUses = (s: Pick<LayoutState, 'scene' | 'otherRooms'>): ReadonlyMap<string, readonly ModelUse[]> => modelUsesOf(s.scene, s.otherRooms)
 
 /** Floor area not covered by the furniture of the current layout, in cm². */
-export const selectFreeFloorArea = (s: SceneState): number =>
-  freeFloorArea(s.scene.room.outline, selectInstances(s), s.scene.models)
+export const selectFreeFloorArea = (s: FurnishedState): number =>
+  freeFloorArea(s.scene.room.outline, selectInstances(s), s.models)
 
 /** True if the selected item still exists in the scene (after an undo, a removal or an import). */
 export function selectionExists(scene: Scene, selection: Selection): boolean {

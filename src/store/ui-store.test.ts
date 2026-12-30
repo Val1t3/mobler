@@ -168,7 +168,7 @@ describe('useUiStore', () => {
   })
 
   it('closes the furniture form when its model disappears', () => {
-    const modelId = useLayoutStore.getState().scene.models[0].id
+    const modelId = useLayoutStore.getState().models[0].id
     ui().openDialog({ type: 'edit-furniture', modelId })
     useLayoutStore.getState().updateModel(modelId, { name: 'Renamed' })
     expect(ui().dialog).not.toBeNull()
@@ -232,7 +232,7 @@ describe('when another room is shown', () => {
     const { scene } = useLayoutStore.getState()
     useUiStore.getState().select({ kind: 'furniture', id: scene.layouts[0].instances[0].id })
     const { fitRequest } = useUiStore.getState()
-    useLayoutStore.getState().importRooms(scene)
+    useLayoutStore.getState().importRooms({ version: 3, models: useLayoutStore.getState().models, rooms: [scene] })
     expect(useUiStore.getState()).toMatchObject({ selection: null, fitRequest: fitRequest + 1 })
     useLayoutStore.getState().updateRoom({ name: 'Copy' })
     expect(useUiStore.getState().fitRequest).toBe(fitRequest + 1)

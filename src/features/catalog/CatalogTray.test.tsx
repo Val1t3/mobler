@@ -31,7 +31,7 @@ describe('CatalogTray', () => {
 
   it('updates the count when a piece is placed', () => {
     render(<CatalogTray />)
-    const sofaId = useLayoutStore.getState().scene.models[0].id
+    const sofaId = useLayoutStore.getState().models[0].id
     act(() => {
       useLayoutStore.getState().placeFurniture({ modelId: sofaId })
     })
@@ -65,7 +65,7 @@ describe('CatalogTray', () => {
   })
 
   it('invites to start from a template when there is no furniture yet', () => {
-    useLayoutStore.setState({ scene: { ...useLayoutStore.getState().scene, models: [], layouts: [{ id: 'current', name: 'Current', instances: [] }] } })
+    useLayoutStore.setState({ models: [], scene: { ...useLayoutStore.getState().scene, layouts: [{ id: 'current', name: 'Current', instances: [] }] } })
     render(<CatalogTray />)
     expect(list()).toHaveTextContent('No furniture yet: start from a template.')
   })
@@ -79,7 +79,7 @@ describe('CatalogTray', () => {
   it('edits a model of the catalog, or adjusts a template before adding it', async () => {
     render(<CatalogTray />)
     await userEvent.click(within(list()).getAllByRole('button', { name: 'Edit' })[0])
-    expect(useUiStore.getState().dialog).toEqual({ type: 'edit-furniture', modelId: useLayoutStore.getState().scene.models[0].id })
+    expect(useUiStore.getState().dialog).toEqual({ type: 'edit-furniture', modelId: useLayoutStore.getState().models[0].id })
     await userEvent.click(screen.getByRole('button', { name: 'Templates' }))
     await userEvent.click(within(list()).getAllByRole('button', { name: 'Adjust before adding' })[2])
     expect(useUiStore.getState().dialog).toEqual({ type: 'new-furniture', template: 2 })
@@ -98,12 +98,12 @@ describe('CatalogTray', () => {
   it('places a piece in the middle of the room with a click, and selects it', async () => {
     useUiStore.getState().setCatalogTab('templates')
     render(<CatalogTray />)
-    const before = useLayoutStore.getState().scene.models.length
+    const before = useLayoutStore.getState().models.length
     await userEvent.click(within(list()).getByRole('button', { name: /Wardrobe/ }))
     const placed = instances().at(-1)
     // 150 × 60 cm in a 420 × 360 room: centered, then its corner snapped to the 10 cm grid.
     expect(placed).toMatchObject({ x: 215, y: 180, rotation: 0 })
-    expect(useLayoutStore.getState().scene.models).toHaveLength(before + 1)
+    expect(useLayoutStore.getState().models).toHaveLength(before + 1)
     expect(useUiStore.getState().selection).toEqual({ kind: 'furniture', id: placed?.id })
   })
 })

@@ -75,37 +75,36 @@ const ModelPreviewSchema = FurnitureModelSchema.omit({ id: true })
 /** Every template with its defaults filled in, for the thumbnails and the drag ghost. */
 export const TEMPLATE_PREVIEWS: readonly ModelPreview[] = TEMPLATES.map((_, index) => ModelPreviewSchema.parse(templateDraft(index)))
 
-/** A new rectangular room with nothing in it, and an empty catalog. Dimensions in cm: `length` along x, `width` along y. */
+/** A new rectangular room with nothing in it. Dimensions in cm: `length` along x, `width` along y. */
 export function emptyScene({ name, length, width, height }: { name: string; length: number; width: number; height: number }): Scene {
   return {
-    version: 1,
     room: { id: createId('r'), name, outline: rectangleOutline(length, width), height, walls: [], openings: [] },
-    models: [],
     currentLayout: 'current',
     layouts: [{ id: 'current', name: 'Current', instances: [] }],
   }
 }
 
-/** The sample living room loaded on first launch. */
-export function demoScene(): Scene {
+/** The sample living room loaded on first launch, and its furniture. */
+export function demoRoom(): { models: FurnitureModel[]; scene: Scene } {
   const [sofa, table, coffeeTable, chest, cornerSofa] = [2, 7, 8, 11, 3].map((i) => createModel(TEMPLATES[i]))
   return {
-    version: 1,
-    room: { id: 'living-room', name: 'Living room', outline: rectangleOutline(420, 360), height: 250, walls: [], openings: [] },
     models: [sofa, table, coffeeTable, chest, cornerSofa],
-    currentLayout: 'current',
-    layouts: [
-      {
-        id: 'current',
-        name: 'Current',
-        instances: [
-          { id: createId('i'), modelId: sofa.id, x: 210, y: 314, rotation: 180 },
-          { id: createId('i'), modelId: table.id, x: 210, y: 210, rotation: 0 },
-          { id: createId('i'), modelId: coffeeTable.id, x: 80, y: 30, rotation: 0 },
-          { id: createId('i'), modelId: chest.id, x: 15, y: 200, rotation: 270 },
-          { id: createId('i'), modelId: cornerSofa.id, x: 350, y: 170, rotation: 90 },
-        ],
-      },
-    ],
+    scene: {
+      room: { id: 'living-room', name: 'Living room', outline: rectangleOutline(420, 360), height: 250, walls: [], openings: [] },
+      currentLayout: 'current',
+      layouts: [
+        {
+          id: 'current',
+          name: 'Current',
+          instances: [
+            { id: createId('i'), modelId: sofa.id, x: 210, y: 314, rotation: 180 },
+            { id: createId('i'), modelId: table.id, x: 210, y: 210, rotation: 0 },
+            { id: createId('i'), modelId: coffeeTable.id, x: 80, y: 30, rotation: 0 },
+            { id: createId('i'), modelId: chest.id, x: 15, y: 200, rotation: 270 },
+            { id: createId('i'), modelId: cornerSofa.id, x: 350, y: 170, rotation: 90 },
+          ],
+        },
+      ],
+    },
   }
 }

@@ -1,9 +1,11 @@
 import { TEMPLATES } from '@/domain/catalog'
+import type { FurnitureModel } from '@/domain/furniture-model'
+import { RoomsFileSchema } from '@/domain/rooms-file'
 import { SceneSchema, currentLayoutOf, type Scene } from '@/domain/scene'
 import { roomSize } from '@/domain/room'
 import { formatMessage } from '@/lib/units'
 import { HISTORY_LIMIT } from './history'
-import { DUPLICATE_OFFSET, SCENE_STORAGE_KEY, SINGLE_SCENE_STORAGE_KEY, useLayoutStore } from './layout-store'
+import { DUPLICATE_OFFSET, FORMER_STORAGE_KEYS, SCENE_STORAGE_KEY, useLayoutStore } from './layout-store'
 import { selectRoomList } from './selectors'
 
 const initial = useLayoutStore.getState()
@@ -14,13 +16,13 @@ const instance = (id: string | undefined) => instances().find((i) => i.id === id
 const firstInstance = () => instances()[0]
 const sofa = { name: 'Sofa', category: 'seating', size: [200, 90, 80] }
 
-/** A minimal valid scene: one 100 × 50 box model, no furniture, in a 400 × 300 room. */
+const box: FurnitureModel = { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' }
+/** The same room as saved or exported when it held its own catalog. */
+const formerScene = () => ({ version: 1, ...emptyScene(), models: [box] })
+
+/** A minimal valid scene: no furniture, in a 400 × 300 room. */
 const emptyScene = (): Scene => ({
-  version: 1,
   room: { id: 'r', name: 'Room', outline: [[0, 0], [400, 0], [400, 300], [0, 300]], height: 250, walls: [], openings: [] },
-  models: [
-    { id: 'box', name: 'Box', category: 'other', shape: 'box', size: [100, 50, 80], seatDepth: 90, returnSide: 'right', color: '#123456', link: '' },
-  ],
   layouts: [{ id: 'l', name: 'Current', instances: [] }],
   currentLayout: 'l',
 })
@@ -39,7 +41,7 @@ describe('initial state', () => {
 })
 
 describe('positioning an instance from the inspector', () => {
-  beforeEach(() => useLayoutStore.setState({ scene: emptyScene() }))
+  beforeEach(() => useLayoutStore.setState({ models: [box], scene: emptyScene() }))
 
   it('sets the center and the rotation, in one undo step each, rounded and normalized', () => {
     const id = store().placeFurniture({ modelId: 'box' }) ?? ''
@@ -66,7 +68,7 @@ describe('positioning an instance from the inspector', () => {
 })
 
 describe('placing furniture', () => {
-  beforeEach(() => useLayoutStore.setState({ scene: emptyScene() }))
+  beforeEach(() => useLayoutStore.setState({ models: [box], scene: emptyScene() }))
 
   it('places a model at the center of the room by default', () => {
     const id = store().placeFurniture({ modelId: 'box' })
@@ -85,11 +87,12 @@ describe('placing furniture', () => {
 
   it('turns a template into a new model, in one undo step', () => {
     const id = store().placeFurniture({ template: 0 })
-    const model = scene().models.find((m) => m.id === instance(id)?.modelId)
+    const model = store().models.find((m) => m.id === instance(id)?.modelId)
     expect(model).toMatchObject({ name: TEMPLATES[0].name })
     expect(store().history.past).toHaveLength(1)
     store().undo()
     expect(scene()).toEqual(emptyScene())
+    expect(store().models).toEqual([box])
   })
 
   it('ignores an unknown model or template', () => {
@@ -102,14 +105,14 @@ describe('placing furniture', () => {
 describe('editing an instance', () => {
   it('moves an instance to the millimeter, without changing its model', () => {
     const { id, modelId } = firstInstance()
-    const modelsBefore = scene().models
+    const modelsBefore = store().models
     store().moveInstance(id, 100.04, 120.26)
     expect(instance(id)).toMatchObject({ x: 100, y: 120.3, modelId })
-    expect(scene().models).toBe(modelsBefore)
+    expect(store().models).toBe(modelsBefore)
   })
 
   it('snaps a move to the grid and to the room walls', () => {
-    useLayoutStore.setState({ scene: emptyScene() })
+    useLayoutStore.setState({ models: [box], scene: emptyScene() })
     const id = store().placeFurniture({ modelId: 'box' }) ?? ''
     store().moveInstance(id, 123, 77, { grid: 25 })
     expect(instance(id)).toMatchObject({ x: 125, y: 75 })
@@ -150,15 +153,15 @@ describe('editing an instance', () => {
     const { id, modelId } = firstInstance()
     store().removeInstance(id)
     expect(instance(id)).toBeUndefined()
-    expect(scene().models.some((m) => m.id === modelId)).toBe(true)
+    expect(store().models.some((m) => m.id === modelId)).toBe(true)
   })
 
   it('detaches an instance onto its own copy of the model', () => {
     const original = firstInstance()
     const other = store().duplicateInstance(original.id)
-    const model = scene().models.find((m) => m.id === original.modelId)
+    const model = store().models.find((m) => m.id === original.modelId)
     const copyId = store().detachInstance(original.id)
-    const copy = scene().models.find((m) => m.id === copyId)
+    const copy = store().models.find((m) => m.id === copyId)
     expect(copy).toMatchObject({ ...model, id: copyId, name: `${model?.name} (copy)` })
     expect(instance(original.id)?.modelId).toBe(copyId)
     expect(instance(other)?.modelId).toBe(original.modelId)
@@ -168,7 +171,7 @@ describe('editing an instance', () => {
     const { id, modelId } = firstInstance()
     expect(store().updateModel(modelId, { ...sofa, name: 'x'.repeat(60) })).toBeUndefined()
     const copyId = store().detachInstance(id)
-    const name = scene().models.find((m) => m.id === copyId)?.name ?? ''
+    const name = store().models.find((m) => m.id === copyId)?.name ?? ''
     expect(name).toHaveLength(60)
     expect(name.endsWith(' (copy)')).toBe(true)
   })
@@ -187,13 +190,13 @@ describe('the catalog', () => {
   it('adds a model with the category color by default', () => {
     const result = store().addModel(sofa)
     expect(result.ok).toBe(true)
-    const model = result.ok ? scene().models.find((m) => m.id === result.modelId) : undefined
+    const model = result.ok ? store().models.find((m) => m.id === result.modelId) : undefined
     expect(model).toMatchObject({ name: 'Sofa', shape: 'box', color: '#6f97c4' })
     expect(result.ok && result.instanceId).toBeUndefined()
   })
 
   it('adds a model and places it in the same undo step', () => {
-    useLayoutStore.setState({ scene: emptyScene() })
+    useLayoutStore.setState({ models: [box], scene: emptyScene() })
     const result = store().addModel(sofa, { place: true, grid: 10 })
     // The top edge (150 - 90 / 2 = 105) goes to the grid line at 110.
     expect(result.ok && instance(result.instanceId)).toMatchObject({ x: 200, y: 155 })
@@ -225,27 +228,27 @@ describe('the catalog', () => {
   it('edits a model, which changes every instance of it', () => {
     const { id, modelId } = firstInstance()
     const copy = store().duplicateInstance(id)
-    const color = scene().models.find((m) => m.id === modelId)?.color
+    const color = store().models.find((m) => m.id === modelId)?.color
     expect(store().updateModel(modelId, { ...sofa, size: [150, 60, 70] })).toBeUndefined()
-    expect(scene().models.find((m) => m.id === modelId)).toMatchObject({ id: modelId, size: [150, 60, 70], color })
+    expect(store().models.find((m) => m.id === modelId)).toMatchObject({ id: modelId, size: [150, 60, 70], color })
     expect(instance(id)?.modelId).toBe(modelId)
     expect(instance(copy)?.modelId).toBe(modelId)
   })
 
   it('fits the seat depth of a piece that becomes a corner sofa', () => {
-    useLayoutStore.setState({ scene: emptyScene() })
+    useLayoutStore.setState({ models: [box], scene: emptyScene() })
     expect(store().updateModel('box', { shape: 'angle' })).toBeUndefined()
-    expect(scene().models[0]).toMatchObject({ shape: 'angle', seatDepth: 25 })
+    expect(store().models[0]).toMatchObject({ shape: 'angle', seatDepth: 25 })
     expect(store().updateModel('box', { shape: 'box' })).toBeUndefined()
     expect(store().updateModel('box', { shape: 'angle', seatDepth: 40 })).toBeUndefined()
-    expect(scene().models[0]).toMatchObject({ shape: 'angle', seatDepth: 40 })
+    expect(store().models[0]).toMatchObject({ shape: 'angle', seatDepth: 40 })
     expect(store().updateModel('box', { shape: 'box' })).toBeUndefined()
     // Fitted to the new size when the same edit changes it.
     expect(store().updateModel('box', { shape: 'angle', size: [300, 200, 80] })).toBeUndefined()
-    expect(scene().models[0]).toMatchObject({ shape: 'angle', seatDepth: 40 })
+    expect(store().models[0]).toMatchObject({ shape: 'angle', seatDepth: 40 })
     expect(store().updateModel('box', { shape: 'box', seatDepth: 90 })).toBeUndefined()
     expect(store().updateModel('box', { shape: 'angle', size: [40, 30, 80] })).toBeUndefined()
-    expect(scene().models[0]).toMatchObject({ seatDepth: 15 })
+    expect(store().models[0]).toMatchObject({ seatDepth: 15 })
   })
 
   it('rejects an edit that is not an object', () => {
@@ -254,14 +257,14 @@ describe('the catalog', () => {
 
   it('keeps the fields that an edit leaves out', () => {
     const { modelId } = firstInstance()
-    const before = scene().models.find((m) => m.id === modelId)
+    const before = store().models.find((m) => m.id === modelId)
     expect(store().updateModel(modelId, { name: 'Renamed' })).toBeUndefined()
-    expect(scene().models.find((m) => m.id === modelId)).toEqual({ ...before, name: 'Renamed' })
+    expect(store().models.find((m) => m.id === modelId)).toEqual({ ...before, name: 'Renamed' })
   })
 
   it('saves no undo step for an edit that changes nothing', () => {
     const { modelId } = firstInstance()
-    const before = scene().models.find((m) => m.id === modelId)
+    const before = store().models.find((m) => m.id === modelId)
     expect(store().updateModel(modelId, { ...before })).toBeUndefined()
     expect(store().updateRoom({ name: scene().room.name })).toBeUndefined()
     expect(store().updateRoom({})).toBeUndefined()
@@ -277,9 +280,9 @@ describe('the catalog', () => {
     const other = { id: 'other', name: 'Other', instances: instances() }
     useLayoutStore.setState({ scene: { ...scene(), layouts: [...scene().layouts, other] } })
     store().deleteModel(modelId)
-    expect(scene().models.some((m) => m.id === modelId)).toBe(false)
+    expect(store().models.some((m) => m.id === modelId)).toBe(false)
     for (const layout of scene().layouts) expect(layout.instances.some((i) => i.modelId === modelId)).toBe(false)
-    expect(SceneSchema.safeParse(scene()).success).toBe(true)
+    expect(RoomsFileSchema.safeParse({ version: 3, models: store().models, rooms: [scene()] }).success).toBe(true)
   })
 
   it('ignores the deletion of an unknown model', () => {
@@ -291,13 +294,13 @@ describe('the catalog', () => {
 describe('the room', () => {
   const room = { name: 'Bedroom', length: 300, width: 280, height: 240 }
 
-  it('adds an empty room with an empty catalog and shows it, without an undo step', () => {
-    const before = scene()
+  it('adds an empty room, with the same catalog, and shows it, without an undo step', () => {
+    const { scene: before, models } = store()
     expect(store().createRoom(room)).toBeUndefined()
     expect(scene().room).toMatchObject({ name: 'Bedroom', height: 240, walls: [], openings: [] })
     expect(roomSize(scene().room)).toEqual({ length: 300, width: 280 })
     expect(instances()).toEqual([])
-    expect(scene().models).toEqual([])
+    expect(store().models).toBe(models)
     expect(SceneSchema.safeParse(scene()).success).toBe(true)
     expect(store().history.past).toHaveLength(0)
     expect(store().otherRooms.map((r) => r.scene)).toEqual([before])
@@ -424,18 +427,143 @@ describe('several rooms', () => {
   })
 })
 
+describe('the catalog shared by the rooms', () => {
+  const room = { name: 'Attic', length: 300, width: 280, height: 240 }
+  const model = (id: string) => store().models.find((m) => m.id === id)
+  /** Goes to the attic, a new room if there is none, or back to the living room. */
+  const go = (name: string) => {
+    const known = selectRoomList(store()).find((r) => r.name === name)
+    if (known) store().openRoom(known.id)
+    else store().createRoom({ ...room, name })
+  }
+  const add = (name: string) => {
+    const result = store().addModel({ ...sofa, name })
+    if (!result.ok) throw new Error(result.error)
+    return result.modelId
+  }
+
+  it('undoes an edit without what another room changed since, field by field', () => {
+    const id = add('Bench')
+    store().updateModel(id, { size: [150, 40, 45] })
+    go('Attic')
+    store().updateModel(id, { color: '#111111' })
+    const stool = add('Stool')
+    go('Living room')
+    store().undo()
+    expect(model(id)).toMatchObject({ size: [200, 90, 80], color: '#111111' })
+    expect(model(stool)).toBeDefined()
+    store().redo()
+    expect(model(id)).toMatchObject({ size: [150, 40, 45], color: '#111111' })
+  })
+
+  it('leaves alone a field that another room changed after the edit', () => {
+    const id = add('Bench')
+    store().updateModel(id, { name: 'Long bench' })
+    go('Attic')
+    store().updateModel(id, { name: 'Attic bench' })
+    go('Living room')
+    store().undo()
+    expect(model(id)?.name).toBe('Attic bench')
+  })
+
+  it('keeps a model whose creation is undone while another room uses it, in its undo steps too', () => {
+    const id = add('Bench')
+    go('Attic')
+    const placed = store().placeFurniture({ modelId: id }) ?? ''
+    store().removeInstance(placed)
+    go('Living room')
+    store().undo()
+    expect(model(id)).toBeDefined()
+    store().redo()
+    expect(store().models.filter((m) => m.id === id)).toHaveLength(1)
+    go('Attic')
+    store().undo()
+    expect(instance(placed)?.modelId).toBe(id)
+  })
+
+  it('brings a model back as another room left it when its creation is undone then redone', () => {
+    const id = add('Bench')
+    go('Attic')
+    store().updateModel(id, { color: '#111111' })
+    go('Living room')
+    store().undo()
+    expect(model(id)).toBeUndefined()
+    store().redo()
+    expect(model(id)?.color).toBe('#111111')
+    go('Attic')
+    store().undo()
+    expect(model(id)?.color).toBe('#6f97c4')
+  })
+
+  it('takes away a model whose creation is undone when no other room uses it, then brings it back', () => {
+    const id = add('Bench')
+    go('Attic')
+    go('Living room')
+    store().undo()
+    expect(model(id)).toBeUndefined()
+    store().redo()
+    expect(model(id)?.name).toBe('Bench')
+  })
+
+  it('deletes a model from every room and from their undo steps', () => {
+    const { id: moved } = instances()[1]
+    const { modelId, id } = firstInstance()
+    store().rotateInstance(moved, 15)
+    store().rotateInstance(id, 15)
+    store().updateModel(modelId, { name: 'Old sofa' })
+    go('Attic')
+    store().placeFurniture({ modelId })
+    store().deleteModel(modelId)
+    expect(instances()).toEqual([])
+    // Placing it was the only step here.
+    expect(store().history.past).toEqual([])
+    go('Living room')
+    expect(instances()).toHaveLength(4)
+    expect(store().history.past).toHaveLength(1)
+    store().undo()
+    expect(instances()).toHaveLength(4)
+    expect(model(modelId)).toBeUndefined()
+    store().redo()
+    expect(instances()).toHaveLength(4)
+    expect(model(modelId)).toBeUndefined()
+  })
+
+  it('makes a change of the catalog during a gesture a step of its own', () => {
+    const { id, modelId, x } = firstInstance()
+    const before = model(modelId)?.name
+    store().beginGesture()
+    store().moveInstance(id, x + 10, 50)
+    store().updateModel(modelId, { name: 'Renamed' })
+    store().undo()
+    expect(model(modelId)?.name).toBe(before)
+    expect(instance(id)?.x).toBe(x + 10)
+    store().undo()
+    expect(instance(id)?.x).toBe(x)
+  })
+})
+
 describe('importing rooms', () => {
   it('adds the scene of a valid JSON and shows it, without an undo step', () => {
     const before = scene()
-    expect(store().importRooms(JSON.stringify(emptyScene()))).toBeUndefined()
+    expect(store().importRooms(JSON.stringify(formerScene()))).toBeUndefined()
     expect(scene()).toEqual(emptyScene())
+    expect(store().models.at(-1)).toEqual(box)
     expect(store().history.past).toHaveLength(0)
     expect(store().otherRooms.map((r) => r.scene)).toEqual([before])
   })
 
+  it('does not add the furniture that the catalog already holds, even under another id', () => {
+    const { models } = store()
+    const twin = { ...models[0], id: 'twin' }
+    const furnished = { ...emptyScene(), layouts: [{ id: 'l', name: 'Current', instances: [{ id: 'i', modelId: 'twin', x: 0, y: 0, rotation: 0 }] }] }
+    for (let k = 0; k < 2; k++) expect(store().importRooms({ version: 3, models: [twin, box], rooms: [furnished] })).toBeUndefined()
+    expect(store().models).toEqual([...models, box])
+    expect(firstInstance().modelId).toBe(models[0].id)
+  })
+
   it('adds every room of a file, with a fresh id for those already there', () => {
     const before = scene()
-    expect(store().importRooms({ version: 2, rooms: [emptyScene(), before] })).toBeUndefined()
+    expect(store().importRooms({ version: 3, models: store().models, rooms: [emptyScene(), before] })).toBeUndefined()
     const rooms = selectRoomList(store())
     expect(rooms.map((r) => r.name)).toEqual(['Room', 'Living room', 'Living room'])
     expect(new Set(rooms.map((r) => r.id)).size).toBe(3)
@@ -443,7 +571,7 @@ describe('importing rooms', () => {
   })
 
   it('accepts parsed data as well as JSON text', () => {
-    expect(store().importRooms(emptyScene())).toBeUndefined()
+    expect(store().importRooms(formerScene())).toBeUndefined()
     expect(scene().room.id).toBe('r')
   })
 
@@ -568,43 +696,50 @@ describe('persistence', () => {
 
   it('saves the scene, without the history, after each action', () => {
     store().rotateInstance(firstInstance().id, 15)
-    expect(saved()).toEqual({ state: { scene: scene(), otherScenes: [] }, version: 1 })
+    expect(saved()).toEqual({ state: { models: store().models, scene: scene(), otherScenes: [] }, version: 1 })
   })
 
   it('reloads a saved scene', async () => {
-    localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state: { scene: emptyScene() }, version: 1 }))
+    localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state: { models: [box], scene: emptyScene() }, version: 1 }))
     await useLayoutStore.persist.rehydrate()
     expect(scene()).toEqual(emptyScene())
+    expect(store().models).toEqual([box])
   })
 
   it('reloads every room, without the ones it cannot read', async () => {
     const kitchen = { ...emptyScene(), room: { ...emptyScene().room, id: 'k', name: 'Kitchen' } }
     const save = (state: unknown) => localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state, version: 1 }))
-    save({ scene: emptyScene(), otherScenes: [{ room: 1 }, kitchen] })
+    save({ models: [box], scene: emptyScene(), otherScenes: [{ room: 1 }, kitchen] })
     await useLayoutStore.persist.rehydrate()
     expect(scene()).toEqual(emptyScene())
     expect(store().otherRooms).toEqual([{ scene: kitchen, history: { past: [], future: [] } }])
-    save({ scene: { room: 1 }, otherScenes: [kitchen] })
+    save({ models: [box], scene: { room: 1 }, otherScenes: [kitchen] })
     await useLayoutStore.persist.rehydrate()
     expect(scene()).toEqual(kitchen)
     expect(store().otherRooms).toEqual([])
   })
 
-  it('reads the scene saved before there were several rooms, and leaves it there', async () => {
-    const value = JSON.stringify({ state: { scene: emptyScene() }, version: 1 })
-    localStorage.removeItem(SCENE_STORAGE_KEY)
-    localStorage.setItem(SINGLE_SCENE_STORAGE_KEY, value)
+  it.each([
+    ['rooms with their own catalogs', FORMER_STORAGE_KEYS[0], { otherScenes: [{ ...formerScene(), room: { ...emptyScene().room, id: 'k' }, models: [{ ...box, id: 'twin' }] }] }, 1],
+    ['a single scene', FORMER_STORAGE_KEYS[1], {}, 0],
+  ])('reads %s saved by a former version, and leaves them there', async (_, key, others, count) => {
+    const value = JSON.stringify({ state: { scene: formerScene(), ...others }, version: 1 })
+    localStorage.clear()
+    localStorage.setItem(key, value)
     await useLayoutStore.persist.rehydrate()
     expect(scene()).toEqual(emptyScene())
+    expect(store().models).toEqual([box])
+    expect(store().otherRooms).toHaveLength(count)
     store().createRoom({ name: 'Kitchen', length: 300, width: 200, height: 250 })
-    expect(saved().state.otherScenes).toEqual([emptyScene()])
-    expect(localStorage.getItem(SINGLE_SCENE_STORAGE_KEY)).toBe(value)
+    expect(saved().state).toMatchObject({ models: [box], scene: { room: { name: 'Kitchen' } } })
+    expect(saved().state.otherScenes).toHaveLength(count + 1)
+    expect(localStorage.getItem(key)).toBe(value)
   })
 
   it('takes the rooms saved by another tab, keeps its own on screen and writes nothing back', () => {
     const living = scene()
     store().rotateInstance(firstInstance().id, 15)
-    const value = JSON.stringify({ state: { scene: emptyScene(), otherScenes: [living] }, version: 1 })
+    const value = JSON.stringify({ state: { models: [...store().models, box], scene: emptyScene(), otherScenes: [living] }, version: 1 })
     localStorage.setItem(SCENE_STORAGE_KEY, value)
     window.dispatchEvent(new StorageEvent('storage', { key: SCENE_STORAGE_KEY, newValue: value }))
     expect(scene()).toEqual(living)
@@ -614,18 +749,24 @@ describe('persistence', () => {
   })
 
   it('shows the first room when another tab deleted the one on screen', () => {
-    const value = JSON.stringify({ state: { scene: emptyScene(), otherScenes: [] }, version: 1 })
+    const value = JSON.stringify({ state: { models: [], scene: emptyScene(), otherScenes: [] }, version: 1 })
     localStorage.setItem(SCENE_STORAGE_KEY, value)
     window.dispatchEvent(new StorageEvent('storage', { key: SCENE_STORAGE_KEY, newValue: value }))
     expect(scene()).toEqual(emptyScene())
     expect(store().otherRooms).toEqual([])
   })
 
-  it('repairs a saved scene through the tolerant parser', async () => {
-    const broken = { ...emptyScene(), models: [{ ...emptyScene().models[0], color: 'nope' }] }
-    localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state: { scene: broken }, version: 1 }))
+  it('keeps a catalog that can be read when no room can be', async () => {
+    localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state: { models: [box], scene: { room: 1 } }, version: 1 }))
     await useLayoutStore.persist.rehydrate()
-    expect(scene().models[0].color).toBe('#a0928a')
+    expect(store().models).toEqual([box, ...initial.models])
+    expect(scene()).toBe(initial.scene)
+  })
+
+  it('repairs a saved scene through the tolerant parser', async () => {
+    localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify({ state: { models: [{ ...box, color: 'nope' }], scene: emptyScene() }, version: 1 }))
+    await useLayoutStore.persist.rehydrate()
+    expect(store().models[0].color).toBe('#a0928a')
   })
 
   it.each([

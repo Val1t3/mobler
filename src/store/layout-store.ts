@@ -1,8 +1,8 @@
 import type { z } from 'zod'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { TEMPLATES, createModel, demoScene, emptyScene } from '@/domain/catalog'
-import { FurnitureDraftSchema, FurnitureModelSchema, type FurnitureModel } from '@/domain/furniture-model'
+import { TEMPLATES, createModel, demoRoom, emptyScene } from '@/domain/catalog'
+import { FurnitureDraftSchema, FurnitureModelSchema, sameFurniture, type FurnitureModel } from '@/domain/furniture-model'
 import { defaultSeatDepth } from '@/domain/geometry/furniture'
 import { snapInstance } from '@/domain/geometry/snapping'
 import { clamp, distance, normalizeDegrees, round1, type Point } from '@/domain/geometry/math'
@@ -27,19 +27,22 @@ import { PlacementDraftSchema, type Instance } from '@/domain/instance'
 import { MIN_OPENING_WIDTH, OpeningDraftSchema, roomSide, type Opening, type OpeningType } from '@/domain/opening'
 import { DrawnOutlineSchema, RoomDraftSchema, SideDraftSchema, roomSize, type Room } from '@/domain/room'
 import { currentLayoutOf, type Scene } from '@/domain/scene'
+import { mergeCatalogs } from '@/domain/shared-catalog'
 import { WALL_LENGTH_MESSAGE, WALL_LIMITS, WallDraftSchema, type Wall, type WallType } from '@/domain/wall'
 import { createId } from '@/lib/ids'
 import { lengthRangeTag, maxLengthTag, minLengthTag } from '@/lib/length-tags'
 import { emptyHistory, record, redo, undo, type History } from './history'
+import { stepBack, usesModel, withChanges, withCurrentModels, withoutModel, type ModelChange, type SceneStep } from './scene-step'
 
-/** localStorage key of the saved rooms. Bump the suffix if the saved format ever changes incompatibly. */
-export const SCENE_STORAGE_KEY = 'mobler-scene-v2'
+/** localStorage key of the saved rooms and their catalog. Bump the suffix if the saved format ever changes incompatibly. */
+export const SCENE_STORAGE_KEY = 'mobler-scene-v3'
 
 /**
- * Where the app saved its only scene before it held several rooms. Read when nothing is saved under the
- * new key, never written: an older version of the app on the same origin cannot erase the other rooms.
+ * Where the app saved its rooms when each one had its own catalog, then its only scene before it held several
+ * rooms, the latest first. Read when nothing is saved under the new key, never written: an older version of
+ * the app on the same origin cannot erase the rooms of this one, nor the reverse.
  */
-export const SINGLE_SCENE_STORAGE_KEY = 'mobler-scene-v1'
+export const FORMER_STORAGE_KEYS = ['mobler-scene-v2', 'mobler-scene-v1'] as const
 
 /** Offset of a duplicated piece of furniture or wall from the original, in cm on both axes. */
 export const DUPLICATE_OFFSET = 20
@@ -60,16 +63,18 @@ export type AddModelResult = { ok: true; modelId: string; instanceId?: string } 
 /** A room that is not shown: its scene, and the undo steps it gets back when it is opened. */
 export interface StoredRoom {
   readonly scene: Scene
-  readonly history: History<Scene>
+  readonly history: History<SceneStep>
 }
 
 export interface LayoutState {
-  /** The scene shown: single source of truth for the room, the catalog and the layouts. */
+  /** The furniture catalog, shared by all the rooms. */
+  models: readonly FurnitureModel[]
+  /** The scene shown: single source of truth for the room and its layouts. */
   scene: Scene
   /** The other rooms, the last one shown first. The room shown is never in this list. */
   otherRooms: readonly StoredRoom[]
-  /** Undo and redo snapshots of the scene, which stay with its room. Not persisted. */
-  history: History<Scene>
+  /** Undo and redo steps of the scene, which stay with its room. Not persisted. */
+  history: History<SceneStep>
   /** The scene when the current gesture began, null outside a gesture: updates then skip their undo snapshot. */
   gestureStart: Scene | null
 
@@ -90,15 +95,15 @@ export interface LayoutState {
   /** Adds a model from the furniture form, and places one instance if `place` is set. */
   addModel: (input: unknown, options?: PlaceOptions & { place?: boolean }) => AddModelResult
   /**
-   * Edits a model, and so every instance of it; fields absent from `input` keep their value.
+   * Edits a model, and so every instance of it in all the rooms; fields absent from `input` keep their value.
    * A piece that becomes a corner sofa gets a seat depth that fits it, unless `input` sets one.
    * Returns an error message if the input is invalid.
    */
   updateModel: (id: string, input: unknown) => string | undefined
-  /** Removes a model from the catalog with all its instances, in every layout. */
+  /** Removes a model from the catalog with all its instances, in every room and in their undo steps: it cannot be undone. */
   deleteModel: (id: string) => void
 
-  /** Adds an empty room with an empty catalog, and shows it. Not an undo step. Returns an error message if the input is invalid. */
+  /** Adds an empty room, and shows it. Not an undo step. Returns an error message if the input is invalid. */
   createRoom: (input: unknown) => string | undefined
   /** Shows another room, with its own undo steps. Ignored if there is no such room, or if it is already shown. */
   openRoom: (id: string) => void
@@ -170,8 +175,8 @@ export interface LayoutState {
   duplicateOpening: (id: string) => string | undefined
   deleteOpening: (id: string) => void
   /**
-   * Adds the rooms of an exported file, or a single scene (JSON text or parsed data), and shows the
-   * first one. Not an undo step. Returns an error message if it cannot be read.
+   * Adds the rooms of an exported file, or a single scene (JSON text or parsed data), with the furniture
+   * that the catalog does not hold yet, and shows the first one. Not an undo step. Returns an error message if it cannot be read.
    */
   importRooms: (input: unknown) => string | undefined
 
@@ -211,12 +216,7 @@ function newInstance(room: Room, model: FurnitureModel, { x, y, grid }: PlaceOpt
   return { id: createId('i'), modelId: model.id, x: center.x, y: center.y, rotation: 0 }
 }
 
-/** True if two models hold the same values (field by field; `size` is the only array). */
-const sameModel = (a: FurnitureModel, b: FurnitureModel): boolean =>
-  // Object.keys is typed string[]; a parsed model holds exactly the schema's keys.
-  (Object.keys(a) as (keyof FurnitureModel)[]).every((k) =>
-    k === 'size' ? a.size.every((v, n) => v === b.size[n]) : a[k] === b[k],
-  )
+const added = (model: FurnitureModel): ModelChange => ({ id: model.id, from: undefined, to: model })
 
 /** A new catalog model made from TEMPLATES[index], if there is one. */
 const templateModel = (index: number): FurnitureModel | undefined => {
@@ -258,8 +258,7 @@ const COPY_SUFFIX = ' (copy)'
 /** Name of a detached copy, cut so that it stays within the schema's 60 characters. */
 const copyName = (name: string) => name.slice(0, 60 - COPY_SUFFIX.length) + COPY_SUFFIX
 
-/** What is saved. `scene` alone comes from SINGLE_SCENE_STORAGE_KEY. */
-type SavedRooms = { scene: Scene; otherScenes: Scene[] }
+type SavedRooms = { models: readonly FurnitureModel[]; scene: Scene; otherScenes: Scene[] }
 
 const jsonStorage = createJSONStorage<SavedRooms>(() => localStorage)
 
@@ -275,7 +274,10 @@ let isGesturing = (): boolean => false
  */
 const sceneStorage: typeof jsonStorage = jsonStorage && {
   ...jsonStorage,
-  getItem: (name) => jsonStorage.getItem(name) ?? jsonStorage.getItem(SINGLE_SCENE_STORAGE_KEY),
+  getItem: (name) => {
+    const key = [name, ...FORMER_STORAGE_KEYS].find((k) => localStorage.getItem(k) !== null)
+    return key === undefined ? null : jsonStorage.getItem(key)
+  },
   setItem: (name, value) => (isGesturing() ? undefined : jsonStorage.setItem(name, value)),
 }
 
@@ -288,14 +290,28 @@ export const useLayoutStore = create<LayoutState>()(
       isGesturing = () => get().gestureStart !== null
 
       /**
-       * Makes `next` the scene. Outside a gesture, the previous scene becomes an undo step.
-       * Undefined (nothing to change) leaves the scene and the history untouched.
+       * Makes `next` the scene, and `changes` to the catalog. Outside a gesture, the way back becomes an undo step.
+       * Undefined (nothing to change) leaves everything untouched.
        */
-      const commit = (next: Scene | undefined): void => {
+      const commit = (next: Scene | undefined, changes: readonly ModelChange[] = []): void => {
         if (!next) return
-        const { scene, history, gestureStart } = get()
-        set({ scene: next, history: gestureStart ? history : record(history, scene) })
+        // A gesture keeps track of the scene only: a change of the catalog is a step of its own.
+        if (changes.length > 0) get().endGesture()
+        const { scene, models, history, gestureStart } = get()
+        set({ scene: next, models: withChanges(models, changes), history: gestureStart ? history : record(history, stepBack(scene, changes)) })
       }
+
+      /** Goes one step back or forward. A model that another room uses stays in the catalog. */
+      const step = (move: typeof undo<SceneStep>): void => {
+        const { history, scene, models, otherRooms, gestureStart } = get()
+        const moved = gestureStart ? undefined : move(history, ({ changes }) => stepBack(scene, withCurrentModels(changes, models)))
+        if (!moved) return
+        const { present } = moved
+        const isUsed = (modelId: string) => otherRooms.some((room) => usesModel(room, modelId))
+        set({ scene: present.scene, models: withChanges(models, present.changes, isUsed), history: moved.history })
+      }
+
+      const findModel = (id: string): FurnitureModel | undefined => get().models.find((m) => m.id === id)
 
       /** Applies `update` to one instance of the current layout, if it exists and `update` changes it. */
       const updateInstance = (id: string, update: (instance: Instance, scene: Scene) => Instance | undefined): void => {
@@ -352,7 +368,7 @@ export const useLayoutStore = create<LayoutState>()(
       /** Adds rooms and shows the first one; the room shown until then becomes the first of the others. */
       const addRooms = (first: Scene, ...rest: Scene[]): void => {
         get().endGesture()
-        const stored = rest.map((scene) => ({ scene, history: emptyHistory<Scene>() }))
+        const stored = rest.map((scene) => ({ scene, history: emptyHistory<SceneStep>() }))
         set(({ scene, history, otherRooms }) => ({
           scene: first,
           history: emptyHistory(),
@@ -361,25 +377,27 @@ export const useLayoutStore = create<LayoutState>()(
       }
 
       return {
-        scene: demoScene(),
+        ...demoRoom(),
         otherRooms: [],
         history: emptyHistory(),
         gestureStart: null,
 
         placeFurniture: (source, options) => {
-          const { scene } = get()
-          const model = 'template' in source ? templateModel(source.template) : scene.models.find((m) => m.id === source.modelId)
+          const { scene, models } = get()
+          const model = 'template' in source ? templateModel(source.template) : findModel(source.modelId)
           if (!model) return undefined
           const instance = newInstance(scene.room, model, options)
-          const models = scene.models.includes(model) ? scene.models : [...scene.models, model]
-          commit(withInstances({ ...scene, models }, (instances) => [...instances, instance]))
+          commit(
+            withInstances(scene, (instances) => [...instances, instance]),
+            models.includes(model) ? [] : [added(model)],
+          )
           return instance.id
         },
 
         moveInstance: (id, x, y, { grid } = {}) => {
           if (!Number.isFinite(x) || !Number.isFinite(y)) return
           updateInstance(id, (instance, scene) => {
-            const model = scene.models.find((m) => m.id === instance.modelId)
+            const model = findModel(instance.modelId)
             if (!model) return undefined
             const moved = { ...instance, x: round1(x), y: round1(y) }
             const center = grid ? snapInstance(moved, model, scene.room.outline, grid) : moved
@@ -430,13 +448,12 @@ export const useLayoutStore = create<LayoutState>()(
         detachInstance: (id) => {
           const { scene } = get()
           const instance = findInstance(scene, id)
-          const model = instance && scene.models.find((m) => m.id === instance.modelId)
+          const model = instance && findModel(instance.modelId)
           if (!model) return undefined
           const copy = { ...model, id: createId('m'), name: copyName(model.name) }
           commit(
-            withInstances({ ...scene, models: [...scene.models, copy] }, (instances) =>
-              instances.map((i) => (i.id === id ? { ...i, modelId: copy.id } : i)),
-            ),
+            withInstances(scene, (instances) => instances.map((i) => (i.id === id ? { ...i, modelId: copy.id } : i))),
+            [added(copy)],
           )
           return copy.id
         },
@@ -447,14 +464,12 @@ export const useLayoutStore = create<LayoutState>()(
           const { scene } = get()
           const model = createModel(draft.data)
           const instance = place ? newInstance(scene.room, model, options) : undefined
-          const next = { ...scene, models: [...scene.models, model] }
-          commit(instance ? withInstances(next, (instances) => [...instances, instance]) : next)
+          commit(instance ? withInstances(scene, (instances) => [...instances, instance]) : scene, [added(model)])
           return { ok: true, modelId: model.id, instanceId: instance?.id }
         },
 
         updateModel: (id, input) => {
-          const { scene } = get()
-          const model = scene.models.find((m) => m.id === id)
+          const model = findModel(id)
           if (!model) return 'This furniture no longer exists.'
           const { id: _, ...current } = model
           if (typeof input !== 'object' || input === null) return 'Invalid furniture.'
@@ -467,19 +482,19 @@ export const useLayoutStore = create<LayoutState>()(
           // The draft schema carries the form's messages; the model schema stays the reference of what is stored.
           const updated = FurnitureModelSchema.safeParse({ ...model, ...draft.data, color: draft.data.color ?? model.color })
           if (!updated.success) return firstMessage(updated.error)
-          if (sameModel(updated.data, model)) return undefined
-          commit({ ...scene, models: scene.models.map((m) => (m.id === id ? updated.data : m)) })
+          if (sameFurniture(updated.data, model)) return undefined
+          commit(get().scene, [{ id, from: model, to: updated.data }])
           return undefined
         },
 
         deleteModel: (id) => {
-          const { scene } = get()
-          if (!scene.models.some((m) => m.id === id)) return
-          commit({
-            ...scene,
-            models: scene.models.filter((m) => m.id !== id),
-            layouts: scene.layouts.map((l) => ({ ...l, instances: l.instances.filter((i) => i.modelId !== id) })),
-          })
+          if (!findModel(id)) return
+          get().endGesture()
+          set(({ models, scene, history, otherRooms }) => ({
+            models: models.filter((m) => m.id !== id),
+            ...withoutModel({ scene, history }, id),
+            otherRooms: otherRooms.map((room) => withoutModel(room, id)),
+          }))
         },
 
         createRoom: (input) => {
@@ -506,7 +521,7 @@ export const useLayoutStore = create<LayoutState>()(
           if (!stored) return 'This room no longer exists.'
           const { scene, history } = stored
           if (name === scene.room.name) return undefined
-          const renamed = { scene: { ...scene, room: { ...scene.room, name } }, history: record(history, scene) }
+          const renamed = { scene: { ...scene, room: { ...scene.room, name } }, history: record(history, stepBack(scene)) }
           set({ otherRooms: otherRooms.map((r) => (r === stored ? renamed : r)) })
           return undefined
         },
@@ -736,22 +751,15 @@ export const useLayoutStore = create<LayoutState>()(
           const result = typeof input === 'string' ? parseRoomsJson(input) : parseRooms(input)
           if (!result.ok) return result.error
           const { scene, otherRooms } = get()
-          const [first, ...rest] = withUniqueRoomIds(result.scenes, [scene, ...otherRooms.map((r) => r.scene)].map((s) => s.room.id))
+          const { models, rooms } = mergeCatalogs(get().models, { models: result.models, rooms: result.scenes })
+          const [first, ...rest] = withUniqueRoomIds(rooms, [scene, ...otherRooms.map((r) => r.scene)].map((s) => s.room.id))
+          set({ models })
           addRooms(first, ...rest)
           return undefined
         },
 
-        undo: () => {
-          const { history, scene, gestureStart } = get()
-          const step = gestureStart ? undefined : undo(history, scene)
-          if (step) set({ scene: step.present, history: step.history })
-        },
-
-        redo: () => {
-          const { history, scene, gestureStart } = get()
-          const step = gestureStart ? undefined : redo(history, scene)
-          if (step) set({ scene: step.present, history: step.history })
-        },
+        undo: () => step(undo),
+        redo: () => step(redo),
 
         beginGesture: () => {
           if (!get().gestureStart) set((s) => ({ gestureStart: s.scene }))
@@ -762,7 +770,7 @@ export const useLayoutStore = create<LayoutState>()(
           if (!gestureStart) return
           // Compared by value, once per gesture: a drag that comes back to its start leaves no empty step.
           const unchanged = scene === gestureStart || JSON.stringify(scene) === JSON.stringify(gestureStart)
-          set({ gestureStart: null, history: unchanged ? history : record(history, gestureStart) })
+          set({ gestureStart: null, history: unchanged ? history : record(history, stepBack(gestureStart)) })
         },
       }
     },
@@ -770,19 +778,26 @@ export const useLayoutStore = create<LayoutState>()(
       name: SCENE_STORAGE_KEY,
       version: 1,
       storage: sceneStorage,
-      partialize: (state) => ({ scene: state.scene, otherScenes: state.otherRooms.map((r) => r.scene) }),
+      partialize: (state) => ({ models: state.models, scene: state.scene, otherScenes: state.otherRooms.map((r) => r.scene) }),
       // Saved data comes from outside the app: it goes through the tolerant parser,
       // which leaves out the rooms it cannot repair, and the demo scene stays if none is left. Corrupted JSON never reaches merge: persist
       // catches the parse error and keeps the initial state.
       merge: (persisted, current) => {
         if (typeof persisted !== 'object' || persisted === null || !('scene' in persisted)) return current
         const others = 'otherScenes' in persisted && Array.isArray(persisted.otherScenes) ? persisted.otherScenes : []
-        const rooms = readableRooms([persisted.scene, ...others])
+        const { models, rooms } = readableRooms([persisted.scene, ...others], 'models' in persisted ? persisted.models : undefined)
         const scene = rooms.find((s) => s.room.id === keptRoomId) ?? rooms[0]
-        if (!scene) return current
-        const otherRooms = rooms.filter((s) => s !== scene).map((s) => ({ scene: s, history: emptyHistory<Scene>() }))
+        if (!scene) {
+          if (models.length === 0) return current
+          // No room can be read, but the catalog can: it joins the rooms already here.
+          const merged = mergeCatalogs(models, { models: [...current.models], rooms: [current.scene, ...current.otherRooms.map((r) => r.scene)] })
+          const [shown, ...rest] = merged.rooms
+          const kept = rest.map((s) => ({ scene: s, history: emptyHistory<SceneStep>() }))
+          return { ...current, models: merged.models, scene: shown, otherRooms: kept, history: emptyHistory(), gestureStart: null }
+        }
+        const otherRooms = rooms.filter((s) => s !== scene).map((s) => ({ scene: s, history: emptyHistory<SceneStep>() }))
         // The undo steps are dropped: after a change in another tab, they would bring back a scene from before it.
-        return { ...current, scene, otherRooms, history: emptyHistory(), gestureStart: null }
+        return { ...current, models, scene, otherRooms, history: emptyHistory(), gestureStart: null }
       },
     },
   ),

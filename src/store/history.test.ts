@@ -13,13 +13,13 @@ describe('history', () => {
   })
 
   it('undoes then redoes, moving the present between the stacks', () => {
-    const undone = undo({ past: [1, 2], future: [] }, 3)
+    const undone = undo({ past: [1, 2], future: [] }, () => 3)
     expect(undone).toEqual({ present: 2, history: { past: [1], future: [3] } })
-    expect(undone && redo(undone.history, undone.present)).toEqual({ present: 3, history: { past: [1, 2], future: [] } })
+    expect(undone && redo(undone.history, () => 2)).toEqual({ present: 3, history: { past: [1, 2], future: [] } })
   })
 
   it('has nothing to undo or redo when the stacks are empty', () => {
-    expect(undo(emptyHistory(), 1)).toBeUndefined()
-    expect(redo(emptyHistory(), 1)).toBeUndefined()
+    expect(undo(emptyHistory(), () => 1)).toBeUndefined()
+    expect(redo(emptyHistory(), () => 1)).toBeUndefined()
   })
 })

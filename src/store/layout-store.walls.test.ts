@@ -11,7 +11,6 @@ const steps = () => store().history.past.length
 
 /** A 400 × 300 room with a 200 cm full wall `w` that holds one window, and a curved wall `c`. */
 const walledScene = (): Scene => ({
-  version: 1,
   room: {
     id: 'r',
     name: 'Room',
@@ -23,7 +22,6 @@ const walledScene = (): Scene => ({
     ],
     openings: [{ id: 'o', type: 'window', host: 'w', position: 140, width: 100, height: 120, sill: 90 }],
   },
-  models: [],
   layouts: [{ id: 'l', name: 'Current', instances: [] }],
   currentLayout: 'l',
 })
@@ -227,7 +225,7 @@ describe('staying in the room', () => {
   it('brings the walls of an imported scene back', () => {
     const scene = walledScene()
     scene.room.walls[0] = { ...scene.room.walls[0], a: [300, 500], b: [500, 500] }
-    expect(store().importRooms(scene)).toBeUndefined()
+    expect(store().importRooms({ version: 3, models: [], rooms: [scene] })).toBeUndefined()
     expect(walls()[0]).toMatchObject({ a: [200, 300], b: [400, 300] })
   })
 

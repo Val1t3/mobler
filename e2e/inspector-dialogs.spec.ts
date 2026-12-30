@@ -21,7 +21,7 @@ function instances(page: Page): Promise<PlacedInstance[]> {
 }
 
 function models(page: Page): Promise<CatalogModel[]> {
-  return readLayout(page, (s) => (s.scene as { models: CatalogModel[] }).models)
+  return readLayout(page, (s) => s.models as CatalogModel[])
 }
 
 function roomName(page: Page): Promise<string> {
@@ -117,7 +117,7 @@ test('deletes a model from the catalog after confirmation', async ({ page }) => 
   await catalog.getByRole('listitem').filter({ hasText: 'Table for 6' }).getByRole('button', { name: 'Edit' }).click()
   await page.getByRole('button', { name: 'Delete from the catalog' }).click()
   const confirm = page.getByRole('alertdialog')
-  await expect(confirm).toContainText('remove its 1 placed copy?')
+  await expect(confirm).toContainText('remove its 1 placed copy? This cannot be undone.')
   await confirm.getByRole('button', { name: 'Delete' }).click()
 
   await expect(confirm).toBeHidden()

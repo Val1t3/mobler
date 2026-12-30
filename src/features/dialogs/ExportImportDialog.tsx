@@ -15,10 +15,10 @@ type Message = { tone: 'error' | 'info'; text: string }
 
 const FILE_NAME = 'mobler-rooms.json'
 
-/** Every room as JSON, the one shown first. */
+/** The catalog and every room as JSON, the one shown first. */
 function exportRooms(): string {
-  const { scene, otherRooms } = useLayoutStore.getState()
-  return serializeRooms([scene, ...otherRooms.map((r) => r.scene)])
+  const { models, scene, otherRooms } = useLayoutStore.getState()
+  return serializeRooms({ models: [...models], rooms: [scene, ...otherRooms.map((r) => r.scene)] })
 }
 
 /**
@@ -69,7 +69,7 @@ export function ExportImportDialog() {
       <DialogContent className={cn(DIALOG_CLASS, 'sm:max-w-[640px]')} showCloseButton={false} {...returnFocus}>
         <DialogTitle className="text-2xl">Export / import JSON</DialogTitle>
         <DialogDescription className="text-[13px]">
-          The text below holds all your rooms with their furniture. Copy or download it to keep it. To import, paste another JSON or load a file: its rooms are added to yours.
+          The text below holds all your rooms and your furniture catalog. Copy or download it to keep it. To import, paste another JSON or load a file: its rooms and its furniture are added to yours.
         </DialogDescription>
         <Textarea
           aria-label="Rooms JSON"

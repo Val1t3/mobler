@@ -46,7 +46,7 @@ export function RoomsDialog({ returnFocus }: { returnFocus: ReturnFocusHandlers 
         >
           <DialogTitle className="text-2xl">My rooms</DialogTitle>
           <DialogDescription className="text-[13px]">
-            Click a room to open it. Each one has its own furniture.
+            Click a room to open it. They all share the same furniture catalog.
             {rooms.length === 1 && ' Your only room cannot be deleted.'}
           </DialogDescription>
           <ul aria-label="Rooms" className="m-0 grid list-none gap-2 p-0">
@@ -77,7 +77,7 @@ export function RoomsDialog({ returnFocus }: { returnFocus: ReturnFocusHandlers 
       <ConfirmDialog
         open={deleting !== undefined}
         title="Delete this room?"
-        message={deleting ? `“${deleting.name}” and its furniture will be deleted. This cannot be undone.` : ''}
+        message={deleting ? `“${deleting.name}” and its layout will be deleted. Its furniture stays in the catalog. This cannot be undone.` : ''}
         confirmLabel="Delete"
         onConfirm={() => deleting && confirmDelete(deleting)}
         onCancel={() => setDeleting(undefined)}

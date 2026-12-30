@@ -30,9 +30,9 @@ A new room is a rectangle. On the plan, click one of its walls, then:
 
 ## Several rooms
 
-**New room** adds a room next to the ones you have. Click the name of the current room, at the top of the page, to see them all: open one, rename it or delete it. Each room has its own furniture catalog and its own undo steps.
+**New room** adds a room next to the ones you have. Click the name of the current room, at the top of the page, to see them all: open one, rename it or delete it. All the rooms share one furniture catalog: create a piece once and place it in any of them. Changing a piece changes it in every room, and **Detach this copy** makes a variant of it. Deleting a piece that other rooms use asks first, then removes it from all of them. Each room has its own undo steps.
 
-**Export / import** puts every room in a single JSON file. Importing a file adds its rooms to yours, it never replaces them. A file exported when mobler held a single room can still be imported.
+**Export / import** puts the catalog and every room in a single JSON file. Importing a file adds its rooms to yours, it never replaces them, and adds the furniture you do not have yet. Files exported by former versions can still be imported.
 
 ## A room from photos
 

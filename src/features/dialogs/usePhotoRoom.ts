@@ -78,7 +78,7 @@ export function usePhotoRoom(onDone: (scene: Scene) => void): PhotoRoom {
     const request = { room: { ...roomSize({ outline }), height }, photos: photos.map(toRequestPhoto), outline, analysis, measurements: [...measurements] }
     const generated = await run(previous, (signal) => generateRoom(request, signal))
     if (!generated) return
-    const error = useLayoutStore.getState().importRooms(generatedScene({ name, height, outline }, generated, measurements))
+    const error = useLayoutStore.getState().importRooms({ version: 3, ...generatedScene({ name, height, outline }, generated, measurements) })
     if (error) return setStep({ ...previous, error })
     onDone(useLayoutStore.getState().scene)
   }

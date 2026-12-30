@@ -4,7 +4,6 @@ import { readLayout } from './helpers/store.ts'
 
 interface Scene {
   room: { name: string; walls: { a: number[]; b: number[] }[]; openings: { host: string; position: number }[] }
-  models: { id: string; name: string }[]
   layouts: { instances: { modelId: string; x: number; y: number; rotation: number }[] }[]
 }
 

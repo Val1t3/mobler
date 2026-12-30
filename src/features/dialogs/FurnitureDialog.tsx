@@ -8,9 +8,10 @@ import { CATEGORIES, NEW_FURNITURE_DRAFT, templateDraft } from '@/domain/catalog
 import { CATEGORY_IDS, FURNITURE_LIMITS, SHAPES, type FurnitureDraft, type FurnitureModel } from '@/domain/furniture-model'
 import { defaultSeatDepth } from '@/domain/geometry/furniture'
 import { safeColor } from '@/lib/color'
+import { joinNames, pluralize } from '@/lib/format'
 import { LENGTH_NOTES, UNIT_LABELS, formatMessage } from '@/lib/units'
 import { useLayoutStore } from '@/store/layout-store'
-import { selectIssues, selectModel, selectPlacedCopies } from '@/store/selectors'
+import { selectIssues, selectModel, selectModelUses, type ModelUse } from '@/store/selectors'
 import { useUiStore, type DialogRequest } from '@/store/ui-store'
 import { useUnits } from '@/store/use-units'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -87,9 +88,22 @@ function initialDraft(request: FurnitureRequest, model: FurnitureModel | undefin
   return NEW_FURNITURE_DRAFT
 }
 
+const otherRoomNames = (uses: readonly ModelUse[]): string[] => uses.filter((use) => !use.current).map((use) => use.roomName)
+
+/** What deleting a model does, with a warning if it empties other rooms than the one shown. */
+function deleteMessage(name: string, uses: readonly ModelUse[]): string {
+  const copies = uses.reduce((n, use) => n + use.copies, 0)
+  const placed = pluralize(copies, 'placed copy', 'placed copies')
+  const others = otherRoomNames(uses)
+  if (others.length > 0) {
+    return `“${name}” is already used in other rooms: ${joinNames(others)}. Delete it from the catalog and remove its ${placed} from every room? This cannot be undone.`
+  }
+  return `Delete “${name}” from the catalog${copies > 0 ? ` and remove its ${placed}` : ''}? This cannot be undone.`
+}
+
 /**
  * The furniture form: a new piece (blank, or adjusted from a template before it is added),
- * or the edit of a catalog model, which changes every copy placed. Deleting a model asks first.
+ * or the edit of a catalog model, which changes every copy placed, in all the rooms. Deleting a model asks first.
  */
 export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
   const closeDialog = useUiStore((s) => s.closeDialog)
@@ -98,7 +112,8 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
   const unit = UNIT_LABELS[units]
   const editedId = request.type === 'edit-furniture' ? request.modelId : undefined
   const model = useLayoutStore(selectModel(editedId))
-  const copies = useLayoutStore(selectPlacedCopies(editedId))
+  const uses = useLayoutStore((s) => (editedId === undefined ? undefined : selectModelUses(s).get(editedId))) ?? []
+  const otherRooms = otherRoomNames(uses)
   const [values, setValues] = useState(() => formValues(initialDraft(request, model)))
   const [place, setPlace] = useState(true)
   const [confirming, setConfirming] = useState(false)
@@ -131,10 +146,6 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
       }
     }
   }
-
-  const deleteMessage =
-    `Delete “${model?.name ?? ''}” from the catalog` +
-    (copies > 0 ? ` and remove its ${copies} placed ${copies === 1 ? 'copy' : 'copies'}?` : '?')
 
   return (
     <>
@@ -207,6 +218,9 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
                 <Input className={INPUT_CLASS} type="url" placeholder="https://" value={values.link} onChange={set('link')} />
               </FormField>
             </div>
+            {otherRooms.length > 0 && (
+              <p className="m-0 text-[13px]">Also used in {joinNames(otherRooms)}: your changes apply there too.</p>
+            )}
             {!editing && (
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox checked={place} onCheckedChange={(checked) => setPlace(checked === true)} />
@@ -237,7 +251,7 @@ export function FurnitureDialog({ request }: { request: FurnitureRequest }) {
         <ConfirmDialog
           open={confirming}
           title="Delete this furniture?"
-          message={deleteMessage}
+          message={deleteMessage(model?.name ?? '', uses)}
           confirmLabel="Delete"
           onConfirm={() => {
             useUiStore.getState().closeDialog()

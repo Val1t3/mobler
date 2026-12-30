@@ -34,6 +34,17 @@ export const FurnitureModelSchema = z.object({
 
 export type FurnitureModel = z.infer<typeof FurnitureModelSchema>
 
+/** True if two models hold the same value for a field. */
+export const sameField = (a: FurnitureModel, b: FurnitureModel, key: keyof FurnitureModel): boolean =>
+  // `size` is the only array.
+  key === 'size' ? a.size.every((v, n) => v === b.size[n]) : a[key] === b[key]
+
+export const MODEL_FIELDS = FurnitureModelSchema.keyof().options
+
+/** True if two models are the same furniture: every field but the id. */
+export const sameFurniture = (a: FurnitureModel, b: FurnitureModel): boolean =>
+  MODEL_FIELDS.every((key) => key === 'id' || sameField(a, b, key))
+
 const SIZE_MESSAGE = `Each dimension must be between ${lengthRangeTag(FURNITURE_LIMITS.size.min, FURNITURE_LIMITS.size.max)}.`
 
 const SEAT_DEPTH_MESSAGE = `The seat depth goes from ${minLengthTag(FURNITURE_LIMITS.seatDepth.min)} to the smaller of the two floor dimensions.`

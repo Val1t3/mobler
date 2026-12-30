@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { konvaCount } from './helpers/konva.ts'
-import { callLayout } from './helpers/store.ts'
+import { callLayout, readLayout } from './helpers/store.ts'
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'My rooms' })
 const title = (page: Page) => page.getByRole('heading', { level: 1 })
@@ -83,6 +83,42 @@ test('keeps the rooms added in another tab', async ({ page, context }) => {
   await page.reload()
   await openRooms(page)
   await expect(dialog(page).getByRole('listitem')).toHaveText([/^Kitchenette/, /^Bedroom/, /^Living room/])
+})
+
+test('shares the furniture between the rooms, and warns before it is deleted from all of them', async ({ page }) => {
+  const catalog = page.getByRole('list', { name: 'Furniture' })
+  const sofa = catalog.getByRole('listitem').filter({ hasText: '3-seat sofa' })
+  await sofa.getByRole('button', { name: '3-seat sofa', exact: false }).first().click()
+  await expect.poll(() => konvaCount(page, '.furniture')).toBe(1)
+
+  await sofa.getByRole('button', { name: 'Edit' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Also used in Living room: your changes apply there too.')
+  await page.getByRole('button', { name: 'Delete from the catalog' }).click()
+  const confirm = page.getByRole('alertdialog')
+  await expect(confirm).toContainText('is already used in other rooms: Living room.')
+  await confirm.getByRole('button', { name: 'Delete' }).click()
+  await expect.poll(() => konvaCount(page, '.furniture')).toBe(0)
+
+  await page.reload()
+  await openRooms(page)
+  await dialog(page).getByRole('button', { name: /^Living room/ }).click()
+  await expect.poll(() => konvaCount(page, '.furniture')).toBe(4)
+  await expect(sofa).toHaveCount(0)
+})
+
+test('reads the rooms saved when each one had its own catalog', async ({ page }) => {
+  await page.evaluate(() => {
+    const { state } = JSON.parse(localStorage.getItem('mobler-scene-v3') ?? '')
+    const own = (scene: object) => ({ version: 1, ...scene, models: state.models })
+    localStorage.clear()
+    localStorage.setItem('mobler-scene-v2', JSON.stringify({ state: { scene: own(state.scene), otherScenes: state.otherScenes.map(own) }, version: 1 }))
+  })
+  await page.reload()
+  await expect(title(page)).toContainText('Kitchen')
+  expect(await readLayout(page, (s) => (s.models as unknown[]).length)).toBe(5)
+  await openRooms(page)
+  await dialog(page).getByRole('button', { name: /^Living room/ }).click()
+  await expect.poll(() => konvaCount(page, '.furniture')).toBe(5)
 })
 
 test('gives the focus back to the name of the room after a new room is given up', async ({ page }) => {

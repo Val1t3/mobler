@@ -261,7 +261,7 @@ describe('the rest of the scene', () => {
     store().drawOutline(lShape)
     store().addOpening('e2', 100, { type: 'door' })
     const { outline, openings } = room()
-    expect(store().importRooms(serializeRooms([store().scene]))).toBeUndefined()
+    expect(store().importRooms(serializeRooms({ models: [...store().models], rooms: [store().scene] }))).toBeUndefined()
     expect(room()).toMatchObject({ outline, openings })
     expect(roomSize(room())).toEqual({ length: 400, width: 300 })
   })

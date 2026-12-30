@@ -10,6 +10,13 @@ export function pluralize(count: number, singular: string, plural = `${singular}
   return `${count} ${count === 1 ? singular : plural}`
 }
 
+const listFormat = new Intl.ListFormat('en', { type: 'conjunction' })
+
+/** Names in a sentence: `Kitchen, Bedroom, and Attic`. */
+export function joinNames(names: readonly string[]): string {
+  return listFormat.format(names)
+}
+
 /** Reads a number typed in a form field; an empty field is NaN, so validation reports it like any non-number. */
 export function parseNumberInput(text: string): number {
   return text.trim() === '' ? Number.NaN : Number(text)
